@@ -71,6 +71,7 @@ static uint32_t s_vis_n, s_vis_zero, s_vis_small;   /* v312v: the frame's visibi
 static int s_vis_all = -1, s_vis_log = -1;
 static int s_see_on;
 static void see_clear(uint32_t surf, uint32_t param);
+static void see_flush(int why);                     /* v313v */
 
 /* Uniform locations, per program (v78: one program per vertex-shader kind).
  * The u_* names below are the current program's. */
@@ -2167,6 +2168,7 @@ typedef struct {
     size_t   size, off;
     int      seg, seg_lo;             /* segments the current writes span */
     GLsync   fence[NV_GL_SEGS];
+    uint64_t lin;                     /* v313v: bytes passed through, wraps counted */
 } GlRing;
 static GlRing s_rv, s_rv2, s_ri;      /* CPU vertices, raw inputs, indices */
 static int s_persist;
@@ -2202,11 +2204,15 @@ static void ring_wait(GLsync *f)
 /* Room for `bytes` at a multiple of `align`, safe to write: no draw the GPU
  * has still to run reads it. Returns its offset in the ring. Every draw that
  * used the ring so far has been issued when this is called. */
+static void see_ring_guard(const GlRing *r, size_t bytes);   /* v313v */
 static size_t ring_alloc(GlRing *r, size_t bytes, size_t align)
 {
     size_t seg = r->size / NV_GL_SEGS;
-    size_t off = (r->off + align - 1) / align * align;
+    size_t off;
     int k, lo, i;
+
+    see_ring_guard(r, bytes);
+    off = (r->off + align - 1) / align * align;
 
     if (bytes + align > seg) {
         /* Bigger than a segment: everything in flight finishes, and the
@@ -2240,6 +2246,7 @@ static size_t ring_alloc(GlRing *r, size_t bytes, size_t align)
         r->seg_lo = lo;
         r->seg = k;
     }
+    r->lin += (off >= r->off ? off - r->off : r->size - r->off + off) + bytes;
     r->off = off + bytes;
     return off;
 }
@@ -2643,6 +2650,7 @@ static void surf_store(GlSurf *s, const uint32_t *px);
 
 static void surf_readback(GlSurf *s)
 {
+    see_flush(2);                              /* v313v: the held glass first */
     uint32_t *px;
     if (!s->dirty)
         return;
@@ -2692,6 +2700,7 @@ static void surf_store(GlSurf *s, const uint32_t *px)
 /* Resolve the multisampled colour buffer into the single-sampled texture. */
 static void surf_resolve(GlSurf *s)
 {
+    see_flush(2);                              /* v313v: the held glass first */
     if (s_msaa <= 1 || !s || !s->ms_tex)
         return;
     s_resolve_fbo = rb_resolve(s->fbo, s->tex, SC(s->w), SC(s->h));
@@ -2963,6 +2972,7 @@ int nv2a_gl_gpu_frame_stats(char *buf, size_t n)
 
 static int gl_window_present(GlSurf *s)
 {
+    see_flush(2);                              /* v313v: the held glass first */
     RbFrame f;
     f.fbo = s->fbo; f.tex = s->tex;
     f.resolve = s_msaa > 1 ? s_resolve_fbo : 0;
@@ -3022,6 +3032,7 @@ static int SDLCALL photo_write(void *arg)
 
 static void photo_save(GlSurf *s)
 {
+    see_flush(2);                              /* v313v: the held glass first */
     int w = SC(s->w), h = SC(s->h), ow = w, x, y;
     double k = nv2a_pb_ws_k();
     uint32_t *px;
@@ -3323,6 +3334,7 @@ void nv2a_gl_boost_fx(float strength)
 
 static void start_present_read(GlSurf *s, int win)
 {
+    see_flush(2);                              /* v313v: the held glass first */
     {
         uint32_t pw = win ? (uint32_t)SC(s->w) : s->w, ph = win ? (uint32_t)SC(s->h) : s->h;
         size_t bytes = (size_t)pw * ph * 4;
@@ -4034,8 +4046,10 @@ static int tex_from_surface_ok(const GlSurf *g, const NvGlTexture *t)
 
 /* Guest rows run top-down; a surface's GL rows bottom-up (surf_upload), a
  * texture's top-down (bind_texture). So the blit flips. */
+static void see_flush_for(uint32_t va);             /* v313v */
 static void tex_copy_from_surface(GlTex *e, const NvGlTexture *t, GlSurf *g)
 {
+    see_flush_for(g->va);                      /* v313v: the held glass first */
     /* alloc 2: storage at the scaled size (v87); a CPU upload in between
      * re-specified it at the guest size (alloc 1) */
     int remake = s_scale == 1 ? !e->alloc : e->alloc != 2;
@@ -4550,6 +4564,7 @@ static void watch_verify_one(void)
 
 void nv2a_gl_end_frame(void)
 {
+    see_flush(0);                              /* v313v: the held glass, before the frame ends */
     see_frame();                               /* v312u */
     if (s_state == 1) {
         watch_verify_one();
@@ -5120,8 +5135,10 @@ void nv2a_gl_unmap_vertices(void)
         (void)vertices_done();
 }
 
+static void see_before(const NvGlState *st);
 void nv2a_gl_draw_mapped(const NvGlState *st, const uint32_t *idx, uint32_t n_idx)
 {
+    see_before(st);                            /* v313v */
     see_drawn(st);                             /* v312u */
     GlSurf *s;
     GLint base;
@@ -5624,6 +5641,18 @@ static void see_frame(void)
         fprintf(stderr, "  [SEETHRU] frame %u: %u GPU-vertex draws, %u split "
                 "(solid pixels, then see-through ones without depth writes)\n",
                 s_see_fr, s_see_n_draws, s_see_n_split);
+    if (s_see_on && s_see_log > 0) {          /* v313v */
+        extern uint32_t s_seeh_c_held_x, s_seeh_c_flush_x[4];
+        fprintf(stderr, "  [SEETHRU] frame %u: %u see-through halves held back, drawn over the picture at:"
+                " frame end %u, clear %u, surface read %u, before an overlay/effect or surface change %u\n",
+                s_see_fr, s_seeh_c_held_x, s_seeh_c_flush_x[0], s_seeh_c_flush_x[1],
+                s_seeh_c_flush_x[2], s_seeh_c_flush_x[3]);
+    }
+    {
+        extern uint32_t s_seeh_c_held_x, s_seeh_c_flush_x[4];
+        s_seeh_c_held_x = 0;
+        memset(s_seeh_c_flush_x, 0, sizeof s_seeh_c_flush_x);
+    }
     s_see_fr++;
     s_see_on = (s_see_log > 0 || s_vis_log > 0) && s_see_fr % 600u == 300u;
     s_see_n_split = s_see_n_draws = 0;
@@ -5753,6 +5782,246 @@ static int see_xray(const NvGlState *st)
     return 0;
 }
 
+
+/* ── v313v: the glass's tint (JSRF-PC's way: "holds see-through draws back
+ * and draws them again over the finished picture, tinted by the glass";
+ * Idea by Miggas) ──
+ * v313u drew a glass draw's see-through half right after its solid half, so
+ * what the game draws behind the glass after it (the crowd, the souls)
+ * showed, but over the glass, untinted. The see-through half is now held
+ * back -- its state, vertex program and constants, where its vertices are in
+ * the vertex ring, its indices -- and drawn with no depth writes over the
+ * picture once the scene is done: before the surface is cleared, left for
+ * another, read (as a texture, back into the game's memory, for the
+ * window), before a draw without the depth test or in screen space (the
+ * HUD, 2D overlays: they stay over the glass), before the ring could come
+ * round to the held vertices, and at the end of the frame. Held only when
+ * the vertices are in the persistent ring; otherwise drawn in place as in
+ * v313u. RECOMP_SEETHRU_TINT=0 for v313u's way. */
+#define SEEH_MAX 512
+typedef struct {
+    NvGlState   st;
+    NvGlVsState vs;
+    uint8_t     slots[16];
+    uint32_t    k, n_idx, idx_at;
+    int         nat;
+    size_t      off;                   /* not native: the vertices' place in the ring */
+    NvGlNatAttr a[16];
+    size_t      ptr[16], at[16];
+    uint32_t    stride[16], sstr[16], ns;
+    float       cval[16][4];
+    GLint       base;
+    long        consts, prog;          /* in s_seeh_ar, or -1 */
+} SeeHeld;
+static SeeHeld *s_seeh;
+static uint32_t s_seeh_n, *s_seeh_idx, s_seeh_idx_n, s_seeh_idx_cap;
+static uint8_t *s_seeh_ar;
+static size_t s_seeh_ar_n, s_seeh_ar_cap;
+static uint32_t s_seeh_surf, s_seeh_zeta;
+static uint64_t s_seeh_lin0;
+static int s_see_tint = -1, s_see_replay;
+uint32_t s_seeh_c_held_x, s_seeh_c_flush_x[4];   /* the log's counts */
+static const float *s_seeh_lcp; static uint32_t s_seeh_lcg; static long s_seeh_lc = -1;
+static const void *s_seeh_lpp; static uint32_t s_seeh_lpg; static long s_seeh_lp = -1;
+
+static int see_tint_on(void)
+{
+    if (s_see_tint < 0) {
+        const char *e = getenv("RECOMP_SEETHRU_TINT");
+        s_see_tint = !(e && e[0] == '0');
+        fprintf(stderr, "[GL] see-through fix's tint: %s\n",
+                s_see_tint ? "on, glass drawn over the finished picture (RECOMP_SEETHRU_TINT=0 for off)"
+                           : "off, glass drawn in place (RECOMP_SEETHRU_TINT=0)");
+    }
+    return s_see_tint;
+}
+
+static int seeh_grow(void **p, size_t *cap, size_t want, size_t unit)
+{
+    size_t c = *cap ? *cap : 4096;
+    void *q;
+    if (want <= *cap) return 1;
+    while (c < want) c *= 2;
+    if (!(q = realloc(*p, c * unit))) return 0;
+    *p = q; *cap = c;
+    return 1;
+}
+
+static long seeh_put(const void *src, size_t n)
+{
+    size_t at = (s_seeh_ar_n + 15) & ~(size_t)15;
+    if (!seeh_grow((void **)&s_seeh_ar, &s_seeh_ar_cap, at + n, 1))
+        return -1;
+    memcpy(s_seeh_ar + at, src, n);
+    s_seeh_ar_n = at + n;
+    return (long)at;
+}
+
+/* The see-through half of the draw being made, held back; 0 = not held
+ * (draw it in place). base: its base vertex, as worked out for the draw. */
+static int see_hold(const NvGlState *st, const NvGlVsState *vs, const uint8_t *slots,
+                    uint32_t k, const uint32_t *idx, uint32_t n_idx, GLint base, int nat)
+{
+    SeeHeld *h;
+    long c = -1, pg = -1;
+    if (s_see_replay || !see_tint_on() || !s_persist || !s_rv2.map)
+        return 0;
+    if (s_seeh_n && (st->surf_va != s_seeh_surf || st->zeta_key != s_seeh_zeta))
+        see_flush(3);
+    if (s_seeh_n >= SEEH_MAX)
+        see_flush(3);
+    if (!s_seeh && !(s_seeh = (SeeHeld *)malloc(SEEH_MAX * sizeof *s_seeh)))
+        return 0;
+    {
+        size_t cap = s_seeh_idx_cap;
+        if (!seeh_grow((void **)&s_seeh_idx, &cap, (size_t)s_seeh_idx_n + n_idx, 4))
+            return 0;
+        s_seeh_idx_cap = (uint32_t)cap;
+    }
+    if (vs->consts) {
+        if (s_seeh_lc >= 0 && s_seeh_lcp == vs->consts && s_seeh_lcg == vs->const_gen)
+            c = s_seeh_lc;
+        else if ((c = seeh_put(vs->consts, NV2A_VSH_CONSTANTS * 16)) < 0)
+            return 0;
+        s_seeh_lc = c; s_seeh_lcp = vs->consts; s_seeh_lcg = vs->const_gen;
+    }
+    if (vs->mode == NV_GL_VS_PROGRAM && vs->prog && vs->nins > 0) {
+        if (s_seeh_lp >= 0 && s_seeh_lpp == (const void *)vs->prog && s_seeh_lpg == vs->prog_gen)
+            pg = s_seeh_lp;
+        else if ((pg = seeh_put(vs->prog, (size_t)vs->nins * 16)) < 0)
+            return 0;
+        s_seeh_lp = pg; s_seeh_lpp = vs->prog; s_seeh_lpg = vs->prog_gen;
+    }
+    if (!s_seeh_n) {
+        s_seeh_surf = st->surf_va;
+        s_seeh_zeta = st->zeta_key;
+        s_seeh_lin0 = s_rv2.lin - s_rv2.size / NV_GL_SEGS;   /* the held draw's own vertices, before */
+    }
+    h = &s_seeh[s_seeh_n++];
+    h->st = *st;
+    h->st.depth_mask = 0;
+    h->st.alpha_func = (st->alpha_func & ~0x1000u) | 0x2000u;
+    h->vs = *vs;
+    h->consts = c;
+    h->prog = pg;
+    memcpy(h->slots, slots, k);
+    h->k = k;
+    h->nat = nat;
+    h->base = base;
+    h->off = nat ? 0 : (size_t)base * (size_t)k * 16;
+    if (nat) {
+        memcpy(h->a, s_nat_a, sizeof h->a);
+        memcpy(h->ptr, s_nat_ptr, sizeof h->ptr);
+        memcpy(h->at, s_nat_at, sizeof h->at);
+        memcpy(h->stride, s_nat_stride, sizeof h->stride);
+        memcpy(h->sstr, s_nat_sstr, sizeof h->sstr);
+        memcpy(h->cval, s_nat_cval, sizeof h->cval);
+        h->ns = s_nat_ns;
+    }
+    memcpy(s_seeh_idx + s_seeh_idx_n, idx, (size_t)n_idx * 4);
+    h->idx_at = s_seeh_idx_n;
+    h->n_idx = n_idx;
+    s_seeh_idx_n += n_idx;
+    s_seeh_c_held_x++;
+    return 1;
+}
+
+/* The held list drawn, in the game's order. why: 0 end of frame, 1 clear,
+ * 2 surface read, 3 surface change / full / ring, for the log. */
+static void see_flush(int why)
+{
+    /* the globals of a draw possibly being mapped, kept */
+    int k_mapped = s_raw_mapped, k_nat = s_raw_nat, k_direct = s_raw_direct, k_reset = s_nat_reset;
+    uint32_t k_n = s_raw_n, k_k = s_raw_k, k_ns = s_nat_ns, i;
+    size_t k_off = s_raw_off;
+    GLint k_base = s_nat_base;
+    NvGlNatAttr k_a[16];
+    size_t k_ptr[16], k_at[16];
+    uint32_t k_stride[16], k_sstr[16];
+    float k_cval[16][4];
+    if (!s_seeh_n || s_see_replay)
+        return;
+    if (s_state == 1) {
+        memcpy(k_a, s_nat_a, sizeof k_a); memcpy(k_ptr, s_nat_ptr, sizeof k_ptr);
+        memcpy(k_at, s_nat_at, sizeof k_at); memcpy(k_stride, s_nat_stride, sizeof k_stride);
+        memcpy(k_sstr, s_nat_sstr, sizeof k_sstr); memcpy(k_cval, s_nat_cval, sizeof k_cval);
+        s_see_replay = 1;
+        for (i = 0; i < s_seeh_n; i++) {
+            SeeHeld *h = &s_seeh[i];
+            if (h->consts >= 0) {
+                h->vs.consts = (const float *)(s_seeh_ar + h->consts);
+                h->vs.const_gen ^= 0x80000000u;   /* all of them, to the program and after */
+            }
+            if (h->prog >= 0)
+                h->vs.prog = (const uint32_t (*)[4])(s_seeh_ar + h->prog);
+            s_raw_k = h->k;
+            s_raw_mapped = 1;
+            if (h->nat) {
+                memcpy(s_nat_a, h->a, sizeof h->a); memcpy(s_nat_ptr, h->ptr, sizeof h->ptr);
+                memcpy(s_nat_at, h->at, sizeof h->at); memcpy(s_nat_stride, h->stride, sizeof h->stride);
+                memcpy(s_nat_sstr, h->sstr, sizeof h->sstr); memcpy(s_nat_cval, h->cval, sizeof h->cval);
+                s_nat_ns = h->ns;
+                s_nat_base = h->base;
+                s_nat_reset = 1;
+                s_raw_nat = 1;
+                s_raw_direct = 0;
+            } else {
+                s_raw_nat = 0;
+                s_raw_direct = 1;
+                s_raw_off = h->off;
+            }
+            nv2a_gl_draw_raw(&h->st, &h->vs, h->slots, h->k, s_seeh_idx + h->idx_at, h->n_idx);
+        }
+        s_see_replay = 0;
+        memcpy(s_nat_a, k_a, sizeof k_a); memcpy(s_nat_ptr, k_ptr, sizeof k_ptr);
+        memcpy(s_nat_at, k_at, sizeof k_at); memcpy(s_nat_stride, k_stride, sizeof k_stride);
+        memcpy(s_nat_sstr, k_sstr, sizeof k_sstr); memcpy(s_nat_cval, k_cval, sizeof k_cval);
+        s_nat_ns = k_ns; s_nat_base = k_base; s_nat_reset = 1;
+        s_raw_mapped = k_mapped; s_raw_nat = k_nat; s_raw_direct = k_direct;
+        s_raw_n = k_n; s_raw_k = k_k; s_raw_off = k_off;
+        (void)k_reset;
+    }
+    if (why >= 0 && why < 4) s_seeh_c_flush_x[why]++;
+    s_seeh_n = 0;
+    s_seeh_idx_n = 0;
+    s_seeh_ar_n = 0;
+    s_seeh_lc = s_seeh_lp = -1;
+}
+
+static void see_flush_for(uint32_t va)
+{
+    if (s_seeh_n && va == s_seeh_surf)
+        see_flush(2);
+}
+
+/* Before the ring gives out room: the held vertices are not to be written
+ * over (the room comes out of the segments after the write position). */
+static void see_ring_guard(const GlRing *r, size_t bytes)
+{
+    size_t seg;
+    if (r != &s_rv2 || !s_seeh_n || s_see_replay)
+        return;
+    seg = r->size / NV_GL_SEGS;
+    if (bytes + 64 > seg || r->lin + bytes + 2 * seg - s_seeh_lin0 > r->size)
+        see_flush(3);
+}
+
+/* Before a draw: the held list first, if this one must stay over it. */
+static void see_before(const NvGlState *st)
+{
+    if (!s_seeh_n || s_see_replay)
+        return;
+    if (st->surf_va != s_seeh_surf || st->zeta_key != s_seeh_zeta
+            || !st->depth_test || st->screen_space)
+        see_flush(3);
+    /* effects (smoke, sparks: blended, the depth test without depth writes)
+     * come after the scene's solid things; they stay over the glass, or the
+     * glass behind them would be drawn over them. Stencil draws (the
+     * shadows) are left out. */
+    else if (!st->depth_mask && (st->color_mask & 0x00010101u) && !st->stencil_test)
+        see_flush(3);
+}
+
 /* After the solid half's draw: the see-through half, the same draw again. */
 static void see_second(const NvGlState *st, const GlSurf *s, GLsizei n, const void *at, GLint base)
 {
@@ -5775,13 +6044,17 @@ void nv2a_gl_draw_raw(const NvGlState *st, const NvGlVsState *vs,
     uint32_t i, en = 0;
     uint64_t t0 = TM_NOW();
     NvGlState solid;
-    int see;
+    int see, see_nat;
 
     if (s_state != 1 || !s_raw_mapped)
         return;
-    see_drawn(st);
-    see_learn(st, n_idx);                     /* v312y */
-    see = see_split(st, n_idx);               /* v312u */
+    see_before(st);                           /* v313v */
+    see_nat = s_raw_nat;
+    if (!s_see_replay) {
+        see_drawn(st);
+        see_learn(st, n_idx);                 /* v312y */
+    }
+    see = s_see_replay ? 0 : see_split(st, n_idx);   /* v312u */
     if (see) {
         solid = *st;
         solid.alpha_func |= 0x1000u;
@@ -5993,7 +6266,7 @@ arrays_set:
         memcpy(s_ri.map + ioff, idx, ib);
         rb_draw_elements(GL_TRIANGLES, (GLsizei)n_idx, GL_UNSIGNED_INT,
                                  (void *)(uintptr_t)ioff, base);
-        if (see)
+        if (see && !see_hold(&solid, vs, slots, k, idx, n_idx, base, see_nat))
             see_second(st, s, (GLsizei)n_idx, (void *)(uintptr_t)ioff, base);
         tq_end(tq); fx_end(fx);
     } else {
@@ -6006,7 +6279,7 @@ arrays_set:
         int tq = tq_begin(), fx = fx_begin(st, n_idx / 3);
         rb_draw_elements(GL_TRIANGLES, (GLsizei)n_idx, GL_UNSIGNED_INT,
                                  (void *)(uintptr_t)s_ib_off, base);
-        if (see)
+        if (see && !see_hold(&solid, vs, slots, k, idx, n_idx, base, see_nat))
             see_second(st, s, (GLsizei)n_idx, (void *)(uintptr_t)s_ib_off, base);
         tq_end(tq); fx_end(fx);
     }
@@ -6072,6 +6345,7 @@ void nv2a_gl_clear_rect(const NvGlState *st, uint32_t param, uint32_t argb,
 void nv2a_gl_clear(const NvGlState *st, uint32_t param, uint32_t argb,
                    float zclear, uint32_t sclear)
 {
+    see_flush(1);                              /* v313v */
     see_clear(st->surf_va, param);             /* v312u */
     GlSurf *s;
     GLbitfield bits = 0;
