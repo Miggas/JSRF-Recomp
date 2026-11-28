@@ -192,9 +192,22 @@ int main(int argc, char **argv)
     M(0x1B1C, (64u << 16) | 64u);
     M(0x1B14, 0x01010000u);           /* nearest */
 
+    {   /* TEST_SEE_FRAMES=n: the scene n times (the see-through fix learns over frames) */
+    int fr, nfr = getenv("TEST_SEE_FRAMES") ? atoi(getenv("TEST_SEE_FRAMES")) : 1;
+    for (fr = 0; fr < nfr; fr++) {
+    if (fr) M(0x1D94, 0xF3u);
     M(0x030C, 1); M(0x0354, 0x203); M(0x035C, 1);   /* depth LEQUAL, write */
     M(0x0AC0, 0x04200000u); M(0x0260, 0x14200000u);   /* r0 = v0 */
     M(0x1E70, 0);
+    /* a wall: blended, alpha test, depth writes, but alpha 255 all over (no
+     * see-through pixels: learnt and drawn whole) */
+    M(0x0304, 1); M(0x0344, 0x302); M(0x0348, 0x303); M(0x0350, 0x8006);
+    M(0x0300, 1); M(0x033C, 0x204); M(0x0340, 0);
+    put_vtx(12, 560, 420, 2000000, 0xFF808080u, 0, 0);
+    put_vtx(13, 620, 420, 2000000, 0xFF808080u, 0, 0);
+    put_vtx(14, 620, 470, 2000000, 0xFF808080u, 0, 0);
+    draw(5, 12, 3);                   /* a triangle: not the glass's kind */
+    M(0x0304, 0); M(0x0300, 0);
     /* glass: half red, blended, alpha test GREATER 0, writes depth, in front */
     M(0x0304, 1); M(0x0344, 0x302); M(0x0348, 0x303); M(0x0350, 0x8006);
     M(0x0300, 1); M(0x033C, 0x204); M(0x0340, 0);
@@ -227,6 +240,8 @@ int main(int argc, char **argv)
     M(0x0130, 0);
     if (getenv("TEST_CPUWRITE")) memset(g_mem + VA(SURF_OFF), 0x55, 1280 * 10);
     M(0x0130, 0);
+    }
+    }
 
     {
         FILE *f = fopen(out, "wb");

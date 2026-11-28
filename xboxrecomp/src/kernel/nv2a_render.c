@@ -5597,6 +5597,9 @@ static int s_td_on = -1;
  * lists one frame in 600's split draws. */
 static int s_see_fix = -1, s_see_log = -1;
 static uint32_t s_see_fr, s_see_n_split, s_see_n_draws;
+static uint32_t s_seel_c_whole, s_seel_c_see, s_seel_c_asked;   /* v313w */
+static int s_seel_on = -1;
+static void see_learn_frame(void);
 static struct { uint32_t surf; uint8_t drawn, over; } s_see_sf[8];
 static int s_see_nsf;
 #define SEE_PIECES 1024
@@ -5653,7 +5656,13 @@ static void see_frame(void)
         s_seeh_c_held_x = 0;
         memset(s_seeh_c_flush_x, 0, sizeof s_seeh_c_flush_x);
     }
+    if (s_see_on && s_see_log > 0)            /* v313w */
+        fprintf(stderr, "  [SEETHRU] frame %u: learnt kinds: %u draws whole (no see-through pixels), %u split (have some), %u asked\n",
+                s_see_fr, s_seel_c_whole, s_seel_c_see, s_seel_c_asked);
+    s_seel_c_whole = s_seel_c_see = s_seel_c_asked = 0;
     s_see_fr++;
+    if (s_seel_on > 0)
+        see_learn_frame();
     s_see_on = (s_see_log > 0 || s_vis_log > 0) && s_see_fr % 600u == 300u;
     s_see_n_split = s_see_n_draws = 0;
     s_see_nsf = 0;
@@ -5718,6 +5727,97 @@ static void see_learn(const NvGlState *st, uint32_t n_idx)
     s_see_hn++;
 }
 
+
+/* ── v313w: only the draws that have see-through pixels are split ──
+ * JSRF draws nearly everything blended with the alpha test and depth
+ * writes, so v313u/v so split most of the frame: about three times the
+ * draws (Miggas's v313v run: 966k draws in 1200 frames against 306k), and
+ * frame drops. Most have no pixel between the alpha test's cut and full
+ * alpha (cut-outs, solid walls): their see-through half draws nothing. Each
+ * kind of draw (its first texture, vertex count, alpha cut) is now learnt:
+ * its see-through half drawn with a sample count the first times, read 4
+ * frames later (done by then, no wait); one that drew pixels is split from
+ * then on (asked again after 30 s), one that drew none 3 times running is
+ * drawn whole for 1.5 s, then asked again (a pane can come into sight).
+ * RECOMP_SEETHRU_LEARN=0 splits them all, as v313v. */
+#define SEEL_N    4096
+#define SEEQ_N    256
+#define SEEQ_FR   64                      /* new questions a frame, at most */
+typedef struct { uint32_t sig, until; uint8_t state, zeros; } SeeLearn;  /* state: 0 ?, 1 see, 2 solid, 3 asked */
+static SeeLearn s_seel[SEEL_N];
+static uint32_t s_seeq_id[SEEQ_N], s_seeq_slot[SEEQ_N], s_seeq_fr[SEEQ_N];
+static uint32_t s_seeq_head, s_seeq_tail, s_seeq_asked;
+static uint32_t s_see_q;                  /* the query for the see-through half being made, or 0 */
+
+static uint32_t seel_sig(const NvGlState *st, uint32_t n_idx)
+{
+    uint32_t h = see_sig(st, n_idx) ^ ((st->alpha_ref & 0xFFu) << 24) ^ (st->tex[0].color * 0x9E3779B1u);
+    return h ? h : 1u;
+}
+
+static SeeLearn *seel_find(uint32_t sig)
+{
+    uint32_t i, at = (sig * 2654435761u) >> 20;
+    for (i = 0; i < 32; i++) {
+        SeeLearn *e = &s_seel[(at + i) & (SEEL_N - 1)];
+        if (e->sig == sig) return e;
+        if (!e->sig) { e->sig = sig; e->state = 0; e->zeros = 0; e->until = 0; return e; }
+    }
+    return NULL;
+}
+
+/* A draw see_split picked: 0 draw it whole, 1 split it. Sets s_see_q when
+ * its see-through half is to be counted. */
+static int see_learn_use(const NvGlState *st, uint32_t n_idx)
+{
+    SeeLearn *e;
+    s_see_q = 0;
+    if (s_seel_on < 0) {
+        const char *v = getenv("RECOMP_SEETHRU_LEARN");
+        s_seel_on = !(v && v[0] == '0');
+        if (s_seel_on) {
+            rb_query_new(SEEQ_N, s_seeq_id);
+            fprintf(stderr, "[GL] see-through fix: only draws seen to have see-through pixels are split (RECOMP_SEETHRU_LEARN=0: all)\n");
+        }
+    }
+    if (!s_seel_on || !(e = seel_find(seel_sig(st, n_idx))))
+        return 1;
+    if ((e->state == 1 || e->state == 2) && (int32_t)(s_see_fr - e->until) >= 0)
+        e->state = 0;                      /* time to ask again */
+    if (e->state == 2) { s_seel_c_whole++; return 0; }
+    if (e->state == 1) { s_seel_c_see++; return 1; }
+    if (e->state == 0 && s_seeq_asked < SEEQ_FR && s_seeq_head - s_seeq_tail < SEEQ_N) {
+        uint32_t k = s_seeq_head++ % SEEQ_N;
+        s_seeq_slot[k] = (uint32_t)(e - s_seel);
+        s_seeq_fr[k] = s_see_fr;
+        s_see_q = s_seeq_id[k];
+        e->state = 3;
+        s_seeq_asked++;
+        s_seel_c_asked++;
+    }
+    return 1;                              /* unknown or being asked: split */
+}
+
+/* At a frame's start: the answers 4 frames old. */
+static void see_learn_frame(void)
+{
+    s_seeq_asked = 0;
+    while (s_seeq_tail != s_seeq_head) {
+        uint32_t k = s_seeq_tail % SEEQ_N, v = 1;
+        SeeLearn *e;
+        if (s_see_fr - s_seeq_fr[k] < 4u)
+            break;
+        rb_query_result(s_seeq_id[k], &v);
+        e = &s_seel[s_seeq_slot[k]];
+        if (e->state == 3) {
+            if (v) { e->state = 1; e->zeros = 0; e->until = s_see_fr + 1800u; }
+            else if (++e->zeros >= 3) { e->state = 2; e->zeros = 0; e->until = s_see_fr + 90u; }
+            else e->state = 0;
+        }
+        s_seeq_tail++;
+    }
+}
+
 static int see_split(const NvGlState *st, uint32_t n_idx)
 {
     int i;
@@ -5738,6 +5838,8 @@ static int see_split(const NvGlState *st, uint32_t n_idx)
     if (st->stencil_test && (!st->tex[0].valid || see_piece_find(see_sig(st, n_idx), 0)))
         return 0;                              /* an outline, or a piece one follows */
     if ((i = see_sf(st->surf_va)) >= 0 && s_see_sf[i].over)
+        return 0;
+    if (!see_learn_use(st, n_idx))            /* v313w */
         return 0;
     s_see_n_split++;
     if (s_see_on && s_see_log > 0)
@@ -5812,6 +5914,7 @@ typedef struct {
     float       cval[16][4];
     GLint       base;
     long        consts, prog;          /* in s_seeh_ar, or -1 */
+    uint32_t    q;                     /* v313w: its sample count, or 0 */
 } SeeHeld;
 static SeeHeld *s_seeh;
 static uint32_t s_seeh_n, *s_seeh_idx, s_seeh_idx_n, s_seeh_idx_cap;
@@ -5904,6 +6007,7 @@ static int see_hold(const NvGlState *st, const NvGlVsState *vs, const uint8_t *s
     h->vs = *vs;
     h->consts = c;
     h->prog = pg;
+    h->q = s_see_q;
     memcpy(h->slots, slots, k);
     h->k = k;
     h->nat = nat;
@@ -5970,7 +6074,9 @@ static void see_flush(int why)
                 s_raw_direct = 1;
                 s_raw_off = h->off;
             }
+            if (h->q) rb_query_begin(h->q);
             nv2a_gl_draw_raw(&h->st, &h->vs, h->slots, h->k, s_seeh_idx + h->idx_at, h->n_idx);
+            if (h->q) rb_query_end();
         }
         s_see_replay = 0;
         memcpy(s_nat_a, k_a, sizeof k_a); memcpy(s_nat_ptr, k_ptr, sizeof k_ptr);
@@ -6029,7 +6135,9 @@ static void see_second(const NvGlState *st, const GlSurf *s, GLsizei n, const vo
     b.depth_mask = 0;
     b.alpha_func = (st->alpha_func & ~0x1000u) | 0x2000u;
     apply_state(&b, s);
+    if (s_see_q) rb_query_begin(s_see_q);     /* v313w */
     rb_draw_elements(GL_TRIANGLES, n, GL_UNSIGNED_INT, at, base);
+    if (s_see_q) rb_query_end();
 }
 
 void nv2a_gl_draw_raw(const NvGlState *st, const NvGlVsState *vs,
