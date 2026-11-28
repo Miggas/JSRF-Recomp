@@ -220,6 +220,12 @@ int main(int argc, char **argv)
     put_vtx(2, 400, 300, 4000000, 0x80FF0000u, 0, 0);
     put_vtx(3, 100, 300, 4000000, 0x80FF0000u, 0, 0);
     draw(8, 0, 4);
+    if (getenv("TEST_SEE_TWO")) {       /* the same glass again, 200 px right (its constants
+                                         * changed in between: v313x) */
+        MF(0x0680 + 3 * 4, 200.0f);
+        draw(8, 0, 4);
+        MF(0x0680 + 3 * 4, 0.0f);
+    }
     M(0x0304, 0); M(0x0300, 0); M(0x032C, 0);
     /* the crowd: opaque green, behind the glass, drawn after it */
     put_vtx(4, 250, 200, 8000000, 0xFF00FF00u, 0, 0);

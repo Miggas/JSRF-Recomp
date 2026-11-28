@@ -5342,6 +5342,7 @@ int nv2a_gl_map_native(uint32_t k, const NvGlNatAttr *a, const float (*cval)[4],
 static int s_full_consts;      /* RECOMP_GL_FULL_CONSTS=1: all 192 on any change */
 static uint64_t s_n_cvec;      /* constant vectors uploaded */
 /* The vertex shader's uniforms, sent only when they changed (per program). */
+static int s_see_replay;   /* v313x: drawing the held see-through halves */
 static void upload_vs(const NvGlVsState *vs)
 {
     static int init;
@@ -5353,12 +5354,19 @@ static void upload_vs(const NvGlVsState *vs)
         rb_u1ui(u_present, vs->present);
         P->vs_present = vs->present;
     }
-    if (vs->consts && vs->const_gen != P->vs_const_gen) {
+    /* v313x: a held see-through half drawn later (s_see_replay) brings its own
+     * copy of the constants: all of them go, and the program is left marked
+     * so the next draw sends all of its own. v313v went by the generation
+     * (xor 1<<31), and the second held draw of one program got only the
+     * constants changed since some other point: stale ones, the HUD's
+     * screen offset among them -- its see-through pixels (letter edges,
+     * fading text) drawn where the 4:3 HUD would be (Miggas's ghost text). */
+    if (vs->consts && (vs->const_gen != P->vs_const_gen || s_see_replay)) {
         /* v117: only the ones changed since this program last had them --
          * usually a matrix or two of the 192. A program that has not run for
          * 2^30 changes gets them all, so the generations cannot wrap past it. */
         uint32_t lo = 0, hi = NV2A_VSH_CONSTANTS;
-        if (P->c_n <= 0 || s_full_consts) {
+        if (P->c_n <= 0 || s_full_consts || s_see_replay) {
             rb_u4fv(u_c, NV2A_VSH_CONSTANTS, vs->consts);
         } else {
             if (P->vs_const_gen && (uint32_t)(vs->const_gen - P->vs_const_gen) < (1u << 30)) {
@@ -5373,7 +5381,7 @@ static void upload_vs(const NvGlVsState *vs)
                 hi = lo;
         }
         s_n_cvec += hi - lo;
-        P->vs_const_gen = vs->const_gen;
+        P->vs_const_gen = s_see_replay ? 0 : vs->const_gen;
     }
     if (vs->mode == NV_GL_VS_FF) {
         typedef struct NvGlFF FF;
@@ -5922,7 +5930,7 @@ static uint8_t *s_seeh_ar;
 static size_t s_seeh_ar_n, s_seeh_ar_cap;
 static uint32_t s_seeh_surf, s_seeh_zeta;
 static uint64_t s_seeh_lin0;
-static int s_see_tint = -1, s_see_replay;
+static int s_see_tint = -1;
 uint32_t s_seeh_c_held_x, s_seeh_c_flush_x[4];   /* the log's counts */
 static const float *s_seeh_lcp; static uint32_t s_seeh_lcg; static long s_seeh_lc = -1;
 static const void *s_seeh_lpp; static uint32_t s_seeh_lpg; static long s_seeh_lp = -1;
@@ -6052,10 +6060,8 @@ static void see_flush(int why)
         s_see_replay = 1;
         for (i = 0; i < s_seeh_n; i++) {
             SeeHeld *h = &s_seeh[i];
-            if (h->consts >= 0) {
-                h->vs.consts = (const float *)(s_seeh_ar + h->consts);
-                h->vs.const_gen ^= 0x80000000u;   /* all of them, to the program and after */
-            }
+            if (h->consts >= 0)
+                h->vs.consts = (const float *)(s_seeh_ar + h->consts);   /* all sent (upload_vs) */
             if (h->prog >= 0)
                 h->vs.prog = (const uint32_t (*)[4])(s_seeh_ar + h->prog);
             s_raw_k = h->k;
