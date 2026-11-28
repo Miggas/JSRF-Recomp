@@ -3897,6 +3897,19 @@ static unsigned s_ws_rt_next;
  * (the garage's graffiti previews, the other user of that memory, are other
  * sizes and drawn while the picture is 4:3). RECOMP_WS_BOOST_TARGET=0 goes
  * back to finding it at the paste. */
+/* v313y: and the 128x128 target. The boost draws the scene into the 512x512
+ * one and the 128x128 one on alternate frames (Miggas's RECOMP_BOOST_LOG run:
+ * data 0038C000 512x512, 0050C000 128x128); the heat haze is a quad fixed to
+ * the camera, kept full width, that bends the 128x128 picture. That picture
+ * was never taken for a copy of the screen, so it held the 4:3 view, which
+ * the full-width haze stretched: a second, bigger picture over the sharp one,
+ * "two images converging at the centre, the haze zoomed in" (with the game's
+ * own boost, RECOMP_BOOST_EFFECT=original; right in 4:3; JSRF Unleashed's
+ * notes on the haze pointed at the copy it samples). Taken for a copy of the
+ * screen while a 512x512 one was drawn into in the last second (nothing else
+ * in play draws into a 128x128 target then). RECOMP_WS_BOOST_TARGET=0:
+ * neither. */
+static ULONGLONG s_ws_512_at;
 static int ws_premark(uint32_t w, uint32_t h)
 {
     static int on = -1;
@@ -3904,7 +3917,13 @@ static int ws_premark(uint32_t w, uint32_t h)
         const char *e = getenv("RECOMP_WS_BOOST_TARGET");
         on = !(e && e[0] == '0');
     }
-    return on && w == 512 && h == 512;
+    if (!on)
+        return 0;
+    if (w == 512 && h == 512) {
+        s_ws_512_at = GetTickCount64();
+        return 1;
+    }
+    return w == 128 && h == 128 && s_ws_512_at && GetTickCount64() - s_ws_512_at < 1000;
 }
 
 static void ws_note_target(uint32_t base, uint32_t bytes, uint32_t w, uint32_t h)
@@ -3916,6 +3935,10 @@ static void ws_note_target(uint32_t base, uint32_t bytes, uint32_t w, uint32_t h
             /* v187o: the same memory as a target of another size is another
              * use of it: no longer known as a copy of the screen */
             if (s_ws_rt[i].bytes != bytes || s_ws_rt[i].w != w || s_ws_rt[i].h != h)
+                s_ws_rt[i].screen = ws_premark(w, h);
+            else if (w == 512 && h == 512)
+                (void)ws_premark(w, h);          /* v313y: the boost goes on */
+            else if (w == 128 && h == 128 && !s_ws_rt[i].screen)
                 s_ws_rt[i].screen = ws_premark(w, h);
             s_ws_rt[i].bytes = bytes;
             s_ws_rt[i].w = w; s_ws_rt[i].h = h;
