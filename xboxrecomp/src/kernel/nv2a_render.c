@@ -64,6 +64,13 @@ static uint64_t s_tm[4];               /* see nv2a_gl_times */
 /* v169: the generic inputs' current values as last sent (bit set = known) */
 static float s_cur_attr[16][4];
 static uint32_t s_cur_attr_ok;
+/* v312u: the see-through fix (before nv2a_gl_draw_raw) */
+static void see_drawn(const NvGlState *st);
+static void see_frame(void);
+static uint32_t s_vis_n, s_vis_zero, s_vis_small;   /* v312v: the frame's visibility tests */
+static int s_vis_all = -1, s_vis_log = -1;
+static int s_see_on;
+static void see_clear(uint32_t surf, uint32_t param);
 
 /* Uniform locations, per program (v78: one program per vertex-shader kind).
  * The u_* names below are the current program's. */
@@ -893,13 +900,17 @@ static const char *FS =
 "  if (u_atest != 0) {\n"
 "    int v = int(outc.a * 255.0 + 0.5);\n"
 "    bool pass = true;\n"
-"    if (u_afunc == 0x200u) pass = false;\n"
-"    else if (u_afunc == 0x201u) pass = v <  u_aref;\n"
-"    else if (u_afunc == 0x202u) pass = v == u_aref;\n"
-"    else if (u_afunc == 0x203u) pass = v <= u_aref;\n"
-"    else if (u_afunc == 0x204u) pass = v >  u_aref;\n"
-"    else if (u_afunc == 0x205u) pass = v != u_aref;\n"
-"    else if (u_afunc == 0x206u) pass = v >= u_aref;\n"
+"    if ((u_afunc & 0xFFFu) == 0x200u) pass = false;\n"
+"    else if ((u_afunc & 0xFFFu) == 0x201u) pass = v <  u_aref;\n"
+"    else if ((u_afunc & 0xFFFu) == 0x202u) pass = v == u_aref;\n"
+"    else if ((u_afunc & 0xFFFu) == 0x203u) pass = v <= u_aref;\n"
+"    else if ((u_afunc & 0xFFFu) == 0x204u) pass = v >  u_aref;\n"
+"    else if ((u_afunc & 0xFFFu) == 0x205u) pass = v != u_aref;\n"
+"    else if ((u_afunc & 0xFFFu) == 0x206u) pass = v >= u_aref;\n"
+"    /* v312u: the see-through fix's two halves of a draw: its solid\n"
+"     * pixels, then its see-through ones */\n"
+"    if ((u_afunc & 0x1000u) != 0u && outc.a <  0.95) pass = false;\n"
+"    if ((u_afunc & 0x2000u) != 0u && outc.a >= 0.95) pass = false;\n"
 "    if (!pass) discard;\n"
 "  }\n"
 "  o_col = outc;\n"
@@ -4539,6 +4550,7 @@ static void watch_verify_one(void)
 
 void nv2a_gl_end_frame(void)
 {
+    see_frame();                               /* v312u */
     if (s_state == 1) {
         watch_verify_one();
         fx_frame();
@@ -4873,6 +4885,25 @@ uint32_t nv2a_gl_vis_count(void)
     s_n_vtests++;
     s_vtest_ticks += TM_NOW() - t0;
     px = s_vq_sum / (uint64_t)(s_scale * s_scale);
+    /* v312v (diagnostic): RECOMP_GL_VISTEST=all -- every test answers that
+     * what it tested is in view; RECOMP_VIS_LOG=1 -- each frame's tests
+     * counted, and each answer logged in one frame in 600 */
+    if (s_vis_all < 0) {
+        const char *e = getenv("RECOMP_GL_VISTEST");
+        s_vis_all = e && !strcmp(e, "all");
+        e = getenv("RECOMP_VIS_LOG");
+        s_vis_log = e && e[0] == '1';
+        if (s_vis_all)
+            fprintf(stderr, "[GL] RECOMP_GL_VISTEST=all: every visibility test answers \"in view\"\n");
+    }
+    s_vis_n++;
+    if (px == 0) s_vis_zero++;
+    else if (px < 16) s_vis_small++;
+    if (s_vis_log && s_see_on)
+        fprintf(stderr, "  [VIS] test %u: %llu pixels%s\n", s_vis_n, (unsigned long long)px,
+                s_vis_all ? " (answered 4096)" : "");
+    if (s_vis_all && px < 4096)
+        px = 4096;
     return (uint32_t)(px > 0xFFFFFFFFu ? 0xFFFFFFFFu : px);
 }
 
@@ -5091,6 +5122,7 @@ void nv2a_gl_unmap_vertices(void)
 
 void nv2a_gl_draw_mapped(const NvGlState *st, const uint32_t *idx, uint32_t n_idx)
 {
+    see_drawn(st);                             /* v312u */
     GlSurf *s;
     GLint base;
     size_t ib = (size_t)n_idx * 4;
@@ -5526,6 +5558,211 @@ static int s_td_on = -1;
         if (s_td_on) { uint64_t _n = TM_NOW(); if ((k) >= 0) s_td[(k)] += _n - s_td_t; s_td_t = _n; } \
     } while (0)
 
+/* ── v312u: the see-through fix (Idea by Miggas; the way of it follows
+ * JSRF-PC's see-through fix, spriteice/JSRF-PC, written for this renderer) ──
+ * The game draws glass blended, with depth writes and the alpha test, as it
+ * draws nearly everything else, so what it draws after the glass and behind
+ * it -- the crowd behind Shibuya Terminal's panes, the graffiti souls --
+ * fails the depth test against it. The draw's state can't tell glass from a
+ * wall; the alpha its pixels end up with can. A draw that is blended (a
+ * destination factor other than ZERO), writes colour and depth and has the
+ * alpha test is drawn twice, back to back: its solid pixels (alpha 0.95 and
+ * up) as the game draws them, then its see-through pixels with no depth
+ * writes. Glass then hides nothing drawn after it; what is drawn after it
+ * behind it shows, over it, not tinted by it (JSRF-PC's first step; holding
+ * the see-through pixels back to the end of the pass, for the tint, is for
+ * later).
+ * Left as the game draws them: draws with the stencil test (characters and
+ * their outlines, whose inside the body's depth must hide, and the shadows),
+ * screen-space draws, and draws over the finished picture (after a depth
+ * clear of a surface the frame has already drawn to with the depth test: the
+ * HUD's 3D icons, menus). RECOMP_SEETHRU=0 turns it off; RECOMP_SEETHRU_LOG=1
+ * lists one frame in 600's split draws. */
+static int s_see_fix = -1, s_see_log = -1;
+static uint32_t s_see_fr, s_see_n_split, s_see_n_draws;
+static struct { uint32_t surf; uint8_t drawn, over; } s_see_sf[8];
+static int s_see_nsf;
+#define SEE_PIECES 1024
+static uint32_t s_see_piece[SEE_PIECES];       /* signatures, 0 = empty */
+static uint32_t s_see_hist[16], s_see_hist_n[16], s_see_hn;
+
+static int see_sf(uint32_t surf)
+{
+    int i;
+    for (i = 0; i < s_see_nsf; i++)
+        if (s_see_sf[i].surf == surf) return i;
+    if (s_see_nsf == 8) return -1;
+    s_see_sf[s_see_nsf].surf = surf;
+    s_see_sf[s_see_nsf].drawn = s_see_sf[s_see_nsf].over = 0;
+    return s_see_nsf++;
+}
+
+/* Every draw with the depth test: the surface has been drawn to. */
+static void see_drawn(const NvGlState *st)
+{
+    int i;
+    if (st->depth_test && (i = see_sf(st->surf_va)) >= 0)
+        s_see_sf[i].drawn = 1;
+}
+
+/* A clear of depth on a surface drawn to this frame: the picture is done,
+ * what comes after is drawn over it. */
+static void see_clear(uint32_t surf, uint32_t param)
+{
+    int i;
+    if ((param & 1) && (i = see_sf(surf)) >= 0 && s_see_sf[i].drawn)
+        s_see_sf[i].over = 1;
+}
+
+static void see_frame(void)
+{
+    if (s_vis_log > 0 && (s_see_on || s_see_fr % 60u == 0))
+        fprintf(stderr, "  [VIS] frame %u: %u visibility tests, %u answered 0 pixels, %u under 16\n",
+                s_see_fr, s_vis_n, s_vis_zero, s_vis_small);
+    s_vis_n = s_vis_zero = s_vis_small = 0;
+    if (s_see_on && s_see_log > 0)
+        fprintf(stderr, "  [SEETHRU] frame %u: %u GPU-vertex draws, %u split "
+                "(solid pixels, then see-through ones without depth writes)\n",
+                s_see_fr, s_see_n_draws, s_see_n_split);
+    s_see_fr++;
+    s_see_on = (s_see_log > 0 || s_vis_log > 0) && s_see_fr % 600u == 300u;
+    s_see_n_split = s_see_n_draws = 0;
+    s_see_nsf = 0;
+    s_see_hn = 0;                              /* v312y: the outline history is the frame's */
+}
+
+/* v312y: the stencil draws too. Shibuya Terminal's and Chuo Street's
+ * breakable panes are objects, drawn among the characters with the stencil
+ * test on (the stencil counting the shadows: they write 0 where they pass),
+ * so v312u left them whole and they still hid the crowd (Miggas's x-ray
+ * test, v312x: the crowd is drawn behind them). Those are split now as well,
+ * keeping their stencil state in both halves. Except a character's pieces: a
+ * character, or the level's arrow, gets its dark outline from a slightly
+ * larger untextured copy of its pieces drawn right after them, as many
+ * vertices as they have together, whose inside the pieces' depth hides; a
+ * piece with see-through pixels (faded) split would let the outline fill
+ * them. The pieces are learnt from the outlines seen (the draws whose vertex
+ * counts add up to the outline's) and kept whole from then on. */
+
+static uint32_t see_sig(const NvGlState *st, uint32_t n_idx)
+{
+    uint32_t h = (st->tex[0].valid ? st->tex[0].offset : 0x5EE00000u) ^ (n_idx * 2654435761u);
+    return h ? h : 1u;
+}
+
+static int see_piece_find(uint32_t sig, int add)
+{
+    uint32_t i, at = (sig * 2246822519u) >> 22;
+    for (i = 0; i < SEE_PIECES; i++) {
+        uint32_t k = (at + i) & (SEE_PIECES - 1);
+        if (s_see_piece[k] == sig) return 1;
+        if (!s_see_piece[k]) {
+            if (add) s_see_piece[k] = sig;
+            return 0;
+        }
+    }
+    return 0;
+}
+
+/* Every GPU-vertex draw with the stencil test, in order: an untextured one
+ * whose vertex count is the sum of the last few draws' is an outline, and
+ * those draws are pieces. */
+static void see_learn(const NvGlState *st, uint32_t n_idx)
+{
+    uint32_t k, sum = 0;
+    if (!st->stencil_test)
+        return;
+    if (!st->tex[0].valid && n_idx >= 3)
+        for (k = 0; k < 8 && k < s_see_hn; k++) {
+            uint32_t j = (s_see_hn - 1 - k) & 15;
+            sum += s_see_hist_n[j];
+            if (sum == n_idx) {
+                uint32_t q;
+                for (q = 0; q <= k; q++)
+                    see_piece_find(s_see_hist[(s_see_hn - 1 - q) & 15], 1);
+                break;
+            }
+            if (sum > n_idx) break;
+        }
+    s_see_hist[s_see_hn & 15] = see_sig(st, n_idx);
+    s_see_hist_n[s_see_hn & 15] = n_idx;
+    s_see_hn++;
+}
+
+static int see_split(const NvGlState *st, uint32_t n_idx)
+{
+    int i;
+    if (s_see_fix < 0) {
+        const char *e = getenv("RECOMP_SEETHRU");
+        s_see_fix = !(e && e[0] == '0');
+        e = getenv("RECOMP_SEETHRU_LOG");
+        s_see_log = e && e[0] == '1';
+        fprintf(stderr, "[GL] see-through fix: %s\n",
+                s_see_fix ? "on (RECOMP_SEETHRU=0 for off)" : "off (RECOMP_SEETHRU=0)");
+    }
+    s_see_n_draws++;
+    if (!s_see_fix || !st->blend_enable || st->blend_dfactor == 0
+            || !(st->color_mask & 0x00010101u) || !st->depth_test || !st->depth_mask
+            || !st->alpha_test || (st->alpha_func & 0xFFFu) == 0x0200u
+            || st->screen_space)
+        return 0;
+    if (st->stencil_test && (!st->tex[0].valid || see_piece_find(see_sig(st, n_idx), 0)))
+        return 0;                              /* an outline, or a piece one follows */
+    if ((i = see_sf(st->surf_va)) >= 0 && s_see_sf[i].over)
+        return 0;
+    s_see_n_split++;
+    if (s_see_on && s_see_log > 0)
+        fprintf(stderr, "  [SEETHRU] split: blend %04X/%04X, alpha func %04X ref %u, tex0 %08X %ux%u fmt %02X, surf %08X\n",
+                st->blend_sfactor, st->blend_dfactor, st->alpha_func, st->alpha_ref & 0xFF,
+                st->tex[0].valid ? st->tex[0].offset : 0, st->tex[0].width, st->tex[0].height,
+                st->tex[0].color, st->surf_va);
+    return 1;
+}
+
+/* v312x (diagnostic): RECOMP_SEETHRU_XRAY=128x128,64x64 -- textured draws
+ * with the stencil test on (the characters, the crowd) whose first texture
+ * has one of these sizes are drawn with the depth test off, so they show
+ * through everything: whether the people behind an unbroken pane are drawn
+ * at all. */
+static int see_xray(const NvGlState *st)
+{
+    static uint32_t w[8], h[8];
+    static int n = -1;
+    int i;
+    if (n < 0) {
+        const char *e = getenv("RECOMP_SEETHRU_XRAY");
+        n = 0;
+        while (e && *e && n < 8) {
+            unsigned a, b;
+            if (sscanf(e, "%ux%u", &a, &b) != 2) break;
+            w[n] = a; h[n] = b; n++;
+            e = strchr(e, ',');
+            if (!e) break;
+            e++;
+        }
+        if (n)
+            fprintf(stderr, "[GL] RECOMP_SEETHRU_XRAY: %d texture size(s) drawn through everything\n", n);
+        else if (getenv("RECOMP_SEETHRU_XRAY"))
+            fprintf(stderr, "[GL] RECOMP_SEETHRU_XRAY: no size read (write them as 128x128,64x64)\n");
+    }
+    if (!n || !st->stencil_test || !st->depth_test || !st->tex[0].valid)
+        return 0;
+    for (i = 0; i < n; i++)
+        if (st->tex[0].width == w[i] && st->tex[0].height == h[i])
+            return 1;
+    return 0;
+}
+
+/* After the solid half's draw: the see-through half, the same draw again. */
+static void see_second(const NvGlState *st, const GlSurf *s, GLsizei n, const void *at, GLint base)
+{
+    NvGlState b = *st;
+    b.depth_mask = 0;
+    b.alpha_func = (st->alpha_func & ~0x1000u) | 0x2000u;
+    apply_state(&b, s);
+    rb_draw_elements(GL_TRIANGLES, n, GL_UNSIGNED_INT, at, base);
+}
+
 void nv2a_gl_draw_raw(const NvGlState *st, const NvGlVsState *vs,
                       const uint8_t *slots, uint32_t k,
                       const uint32_t *idx, uint32_t n_idx)
@@ -5537,9 +5774,23 @@ void nv2a_gl_draw_raw(const NvGlState *st, const NvGlVsState *vs,
     GLint base;
     uint32_t i, en = 0;
     uint64_t t0 = TM_NOW();
+    NvGlState solid;
+    int see;
 
     if (s_state != 1 || !s_raw_mapped)
         return;
+    see_drawn(st);
+    see_learn(st, n_idx);                     /* v312y */
+    see = see_split(st, n_idx);               /* v312u */
+    if (see) {
+        solid = *st;
+        solid.alpha_func |= 0x1000u;
+        st = &solid;
+    } else if (see_xray(st)) {                /* v312x */
+        solid = *st;
+        solid.depth_func = 0x0207;            /* ALWAYS */
+        st = &solid;
+    }
     s_raw_mapped = 0;
     if (n_idx < 3 || ib > NV_GL_IB_BYTES || k != s_raw_k)
         return;
@@ -5742,6 +5993,8 @@ arrays_set:
         memcpy(s_ri.map + ioff, idx, ib);
         rb_draw_elements(GL_TRIANGLES, (GLsizei)n_idx, GL_UNSIGNED_INT,
                                  (void *)(uintptr_t)ioff, base);
+        if (see)
+            see_second(st, s, (GLsizei)n_idx, (void *)(uintptr_t)ioff, base);
         tq_end(tq); fx_end(fx);
     } else {
     if (s_ib_off + ib > NV_GL_IB_BYTES) {
@@ -5753,6 +6006,8 @@ arrays_set:
         int tq = tq_begin(), fx = fx_begin(st, n_idx / 3);
         rb_draw_elements(GL_TRIANGLES, (GLsizei)n_idx, GL_UNSIGNED_INT,
                                  (void *)(uintptr_t)s_ib_off, base);
+        if (see)
+            see_second(st, s, (GLsizei)n_idx, (void *)(uintptr_t)s_ib_off, base);
         tq_end(tq); fx_end(fx);
     }
     s_ib_off += ib;
@@ -5817,6 +6072,7 @@ void nv2a_gl_clear_rect(const NvGlState *st, uint32_t param, uint32_t argb,
 void nv2a_gl_clear(const NvGlState *st, uint32_t param, uint32_t argb,
                    float zclear, uint32_t sclear)
 {
+    see_clear(st->surf_va, param);             /* v312u */
     GlSurf *s;
     GLbitfield bits = 0;
     float c[4];
