@@ -83,6 +83,7 @@ typedef struct {
     uint32_t     sclip_x, sclip_w;   /* v304: the surface clip before the window clip */
     float        ws_cut;         /* v217c: on a row-filled menu, k: kept off the columns the
                                     sides are filled from (< 0: not drawn at all) */
+    uint32_t     sun;            /* v315d: the game's sun: stage 0 shows our sun's picture */
 } NvGlState;
 
 /* One vertex as the GL backend's shader reads it. */

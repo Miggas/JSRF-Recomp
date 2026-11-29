@@ -97,6 +97,7 @@ All of these need `RECOMP_LOG=stderr.txt`. Put a `;` in front of
 | Setting | What it does |
 |---|---|
 | `RECOMP_MENU_LOG=1` | Press **F9** to log the next 1500 draws: what each one is, where it is on screen, its depth and blend state, and which game functions drew it. Used to make the menus widescreen. |
+| `RECOMP_SUN=0` | The game's own sun (glow sprite, never hidden) instead of v315d's new sun, which is hidden by anything solid in front of it. `RECOMP_SUN_AT=<units>` sets how far back the new sun is put (default: 0.9 of the sky's distance). |
 | `RECOMP_SUN_DEBUG=1` | The sun diagnostic (v315b/c): marks where the stage's light direction meets the sky and on the game's own sun (magenta), the direction at the top right, `[SUN]` lines in the log. |
 | `RECOMP_GL_DRAWLOG=1` | Only the F9 draw list, without the call chains. `RECOMP_GL_DRAWLOG_N` sets how many draws (default `1500`). |
 | `RECOMP_DRAW_WHO=1` | Only the call chains of every new draw (F9 marks a point in the log). |

@@ -2996,6 +2996,7 @@ static float s_gl_fog[NV_MAX_INDICES];
 
 enum { XK_PROGRAM, XK_FIXED, XK_PRE };
 static void drawlog(int kind, const NvGlState *st);   /* v207 */
+static void sun_adjust(int kind, NvGlState *st);      /* v315d */
 static float ws_k_for(int kind, const NvGlState *st, uint32_t *is_2d);   /* v187 */
 /* v226: the surface is the screen (640x480), not a texture drawn into */
 static int ws_is_screen(const NvGlState *st)
@@ -3254,6 +3255,7 @@ static void gl_submit(uint32_t n)
     st.ws_edge = ws_edge_for(s_fog_direct ? XK_PRE
                              : (s_gpu.xf_mode & 3) == 2 ? XK_PROGRAM : XK_FIXED, &st);
     hud_for(&st);                                          /* v312k */
+    sun_adjust(s_fog_direct ? XK_PRE : (s_gpu.xf_mode & 3) == 2 ? XK_PROGRAM : XK_FIXED, &st);   /* v315d */
     drawlog(s_fog_direct ? XK_PRE : (s_gpu.xf_mode & 3) == 2 ? XK_PROGRAM : XK_FIXED, &st);
     nv2a_gl_draw(&st, s_xf, s_gl_fog, s_gl_idx, m);
     s_gpu.tris_drawn += m / 3;
@@ -3795,22 +3797,76 @@ static int ws_span(int kind, const NvGlState *st, uint32_t maxn, float *lo, floa
  * the same box. */
 static void drawlog_ff(void);   /* v313q */
 #include "xbox_marks.h"         /* v315b: the sun diagnostic's marks, in the snapshot's head */
-/* v315c: the sun diagnostic (RECOMP_SUN_DEBUG=1): the game's sun is a
- * fixed-function quad (4 corners), added (source alpha, one), its texture
- * 256x256, depth tested but not written, every corner at the same w (a
- * sprite facing the camera, far away). Its middle is noted for jsrf_sun.c. */
-static void sunspot_check(int kind, const NvGlState *st)
+/* v315c/d: the game's sun. It is a fixed-function quad (4 corners), added
+ * on (source alpha, one), its texture 256x256, depth tested but not written,
+ * every corner at the same w (a sprite facing the camera, 7.7 units away),
+ * wider than the screen. Being that near, its depth (~0.90) is in front of
+ * the whole stage, so nothing hides it.
+ *
+ * v315d (RECOMP_SUN=0 for the game's own): its depth is moved back to just
+ * in front of the sky, so anything solid in front of it hides it, and stage
+ * 0 shows our sun's picture (nv2a_render.c's s_suntex) in place of its glow.
+ * The sky is the first draws of a frame, written with the game's depth bias
+ * values (-250000, -1e6: any above 1000) set but not on; its farthest
+ * corner gives its distance (w ~3500). The sky has a depth mapping of its
+ * own, so the stage's (z = a - b / w) is taken from the sun's corners and
+ * the farthest corner of the frame's first few stage draws (the sun was
+ * seen to fit it), and the sun goes to 0.9 of the sky's distance (the
+ * stages' geometry ends near 2100). RECOMP_SUN_AT=<units> sets that distance.
+ * The depth is set by the fragment shader (title depth units), so the bias
+ * is exact whatever the depth buffer's format.
+ *
+ * RECOMP_SUN_DEBUG=1: its middle is noted for jsrf_sun.c's marks. */
+static float s_sky_w;            /* the sky's farthest corner seen since the last sun */
+static float s_fit_w, s_fit_z;   /* the stage's farthest corner among the frame's first draws */
+static int s_fit_n;
+
+static void sun_adjust(int kind, NvGlState *st)
 {
-    static int on = -1;
-    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, w0 = 1e9f, w1 = -1e9f;
+    static int dbg = -1, on = -1;
+    static float at = -1.0f;
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, w0 = 1e9f, w1 = -1e9f, z0 = 0.0f;
     uint32_t i;
-    if (on < 0) {
-        const char *e = getenv("RECOMP_SUN_DEBUG");
-        on = e && e[0] == '1';
+    if (dbg < 0) {
+        const char *e = getenv("RECOMP_SUN_DEBUG"), *o = getenv("RECOMP_SUN");
+        const char *t = getenv("RECOMP_SUN_AT");
+        dbg = e && e[0] == '1';
+        on = !(o && o[0] == '0');
+        at = t ? (float)atof(t) : 0.0f;
+        fprintf(stderr, "[SUN] the game's sun %s\n", on ? "hidden by what's in front of it, our sun's picture (RECOMP_SUN=0: the game's own)"
+                                                     : "as the game draws it (RECOMP_SUN=0)");
     }
-    if (!on || kind != XK_FIXED || st->screen_space || s_gpu.idx_count != 4 || !st->blend_enable
-            || st->blend_sfactor != 0x302 || st->blend_dfactor != 1 || st->depth_mask || !st->depth_test
-            || !s_gpu.texs[0].valid || s_gpu.texs[0].width != 256 || s_gpu.texs[0].height != 256)
+    st->sun = 0;
+    if ((!on && !dbg) || kind != XK_FIXED || st->screen_space)
+        return;
+    if (st->depth_mask && !st->poly_offset && (fabsf(st->poly_factor) > 1000.0f || fabsf(st->poly_units) > 1000.0f)) {
+        /* the sky: its farthest corner in front */
+        uint32_t n = s_gpu.idx_count < 64 ? s_gpu.idx_count : 64;
+        for (i = 0; i < n; i++) {
+            Nv2aVshOutput o;
+            ff_transform(s_gpu.idx[i], &o);
+            if (o.pos[3] > s_sky_w)
+                s_sky_w = o.pos[3];
+        }
+        return;
+    }
+    if (st->depth_mask && st->depth_test && s_fit_n < 6) {
+        /* the stage: its depth mapping, from its farthest corners */
+        uint32_t n = s_gpu.idx_count < 8 ? s_gpu.idx_count : 8;
+        s_fit_n++;
+        for (i = 0; i < n; i++) {
+            Nv2aVshOutput o;
+            ff_transform(s_gpu.idx[i], &o);
+            if (o.pos[3] > s_fit_w && o.pos[2] < st->zmax) {
+                s_fit_w = o.pos[3];
+                s_fit_z = o.pos[2];
+            }
+        }
+        return;
+    }
+    if (s_gpu.idx_count != 4 || !st->blend_enable || st->blend_sfactor != 0x302 || st->blend_dfactor != 1
+            || st->depth_mask || !st->depth_test || !s_gpu.texs[0].valid
+            || s_gpu.texs[0].width != 256 || s_gpu.texs[0].height != 256)
         return;
     for (i = 0; i < 4; i++) {
         Nv2aVshOutput o;
@@ -3821,20 +3877,44 @@ static void sunspot_check(int kind, const NvGlState *st)
         if (o.pos[1] > y1) y1 = o.pos[1];
         if (o.pos[3] < w0) w0 = o.pos[3];
         if (o.pos[3] > w1) w1 = o.pos[3];
+        z0 += o.pos[2] * 0.25f;
     }
-    if (!(w0 > 0.0f) || w1 - w0 > w0 * 0.01f)
+    /* the sun only: far smaller glows (street lights, night stages) are not */
+    if (!(w0 > 0.0f) || w1 - w0 > w0 * 0.01f || x1 - x0 < 500.0f)
         return;
-    g_xbox_sunspot[0] = (x0 + x1) * 0.5f;
-    g_xbox_sunspot[1] = (y0 + y1) * 0.5f;
-    g_xbox_sunspot[2] = x1 - x0;
-    g_xbox_sunspot_tex = s_gpu.texs[0].offset;
-    g_xbox_sunspot_tick = GetTickCount();
+    if (dbg) {
+        g_xbox_sunspot[0] = (x0 + x1) * 0.5f;
+        g_xbox_sunspot[1] = (y0 + y1) * 0.5f;
+        g_xbox_sunspot[2] = x1 - x0;
+        g_xbox_sunspot_tex = s_gpu.texs[0].offset;
+        g_xbox_sunspot_tick = GetTickCount();
+    }
+    if (on && s_fit_w > w0 * 4.0f && (s_sky_w > s_fit_w || at > 0.0f)) {
+        double ws = (w0 + w1) * 0.5, wf = s_fit_w, b = (s_fit_z - z0) / (1.0 / ws - 1.0 / wf);
+        double wt = at > 0.0f ? at : 0.9 * s_sky_w, a = z0 + b / ws, zt = a - b / wt;
+        if (b > 0.0 && zt > z0 && zt < st->zmax) {
+            static unsigned next;
+            st->zdirect_off = 0;
+            st->poly_offset = 1;
+            st->poly_factor = 0.0f;
+            st->poly_units = (float)(zt - z0);
+            st->sun = 1;
+            if (dbg && (int)(GetTickCount() - next) >= 0) {
+                next = GetTickCount() + 2000;
+                fprintf(stderr, "[SUN] the sun moved back: w %.2f z %.0f -> w %.0f z %.0f (sky at w %.0f; the stage's"
+                        " corner w %.0f z %.0f; z = %.0f - %.0f / w)\n",
+                        ws, (double)z0, wt, zt, (double)s_sky_w, wf, (double)s_fit_z, a, b);
+            }
+        }
+    }
+    s_sky_w = 0.0f;
+    s_fit_w = 0.0f;
+    s_fit_n = 0;
 }
 
 static void drawlog(int kind, const NvGlState *st)
 {
     static int on = -1, was;
-    sunspot_check(kind, st);            /* v315c */
     static unsigned left, total, nmax;
     uint32_t i, n = s_gpu.idx_count;
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f,
@@ -4659,6 +4739,7 @@ static void gl_draw_batch(void)
         s_perf_glprep += (uint64_t)(q1.QuadPart - q0.QuadPart);
         if (s_ftrace == 2)
             nv2a_gl_trace_draw((int)s_ftrace_draw + 1);
+        sun_adjust(s_vx.kind, &st);   /* v315d */
         drawlog(s_vx.kind, &st);
         nv2a_gl_draw_raw(&st, &vs, s_vx.slots, s_vx.k, s_gl_idx, m);
         s_raw_active = 0;
@@ -4672,6 +4753,7 @@ static void gl_draw_batch(void)
     s_perf_glprep += (uint64_t)(q1.QuadPart - q0.QuadPart);
     if (s_ftrace == 2)
         nv2a_gl_trace_draw((int)s_ftrace_draw + 1);
+    sun_adjust(s_vx.kind, &st);   /* v315d */
     drawlog(s_vx.kind, &st);
     nv2a_gl_draw_mapped(&st, s_gl_idx, m);
     }

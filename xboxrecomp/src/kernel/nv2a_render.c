@@ -51,7 +51,7 @@ static int s_state = -1;              /* -1 untried, 0 failed/off, 1 active */
 static int s_scale = 1;               /* v87: internal resolution, see SC() */
 static int s_msaa  = 1;               /* multisampled colour/depth (1 = off) */
 static GLuint s_resolve_fbo;
-static GLuint s_vao, s_vbo, s_ebo, s_white2d, s_whitecube;
+static GLuint s_vao, s_vbo, s_ebo, s_white2d, s_whitecube, s_suntex;
 static uint64_t s_n_draws, s_n_tris, s_n_uploads, s_n_readbacks, s_n_texup;
 static uint64_t s_n_gpucopy, s_n_present_reads, s_n_cpu_taken;
 static uint32_t s_frame = 1;
@@ -2368,6 +2368,38 @@ static int init_gl(void)
                      GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, &white);
     rb_tex_param(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     rb_tex_param(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    {   /* v315d: our sun, drawn in place of the game's sun's glow (its quad,
+         * its tint, added on): a hard-edged disc and two flat halo rings,
+         * in the middle of the quad; the rest clear */
+        enum { SN = 1024 };
+        uint32_t *px = (uint32_t *)malloc((size_t)SN * SN * 4);
+        if (px) {
+            int x, y;
+            const float rc = 0.055f, r1 = 1.55f * rc, r2 = 2.3f * rc, aa = 1.5f / (SN / 2);
+            for (y = 0; y < SN; y++)
+                for (x = 0; x < SN; x++) {
+                    float dx = (x + 0.5f) / (SN / 2) - 1.0f, dy = (y + 0.5f) / (SN / 2) - 1.0f;
+                    float d = sqrtf(dx * dx + dy * dy), a, c;
+                    /* each band's edge smoothed over a pixel and a half */
+                    float in0 = d <= rc - aa ? 1.0f : d >= rc + aa ? 0.0f : (rc + aa - d) / (2 * aa);
+                    float in1 = d <= r1 - aa ? 1.0f : d >= r1 + aa ? 0.0f : (r1 + aa - d) / (2 * aa);
+                    float in2 = d <= r2 - aa ? 1.0f : d >= r2 + aa ? 0.0f : (r2 + aa - d) / (2 * aa);
+                    a = in0 * 1.0f + (in1 - in0) * 0.30f + (in2 - in1) * 0.12f;
+                    c = 255.0f;
+                    px[(size_t)y * SN + x] = ((uint32_t)(a * 255.0f + 0.5f) << 24) | ((uint32_t)c << 16)
+                                           | ((uint32_t)(c * 0.98f) << 8) | (uint32_t)(c * 0.92f);
+                }
+            rb_tex_new(&s_suntex);
+            rb_tex_bind_raw(GL_TEXTURE_2D, s_suntex);
+            rb_tex_image(GL_TEXTURE_2D, 0, GL_RGBA8, SN, SN, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, px);
+            rb_tex_param(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            rb_tex_param(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            rb_tex_param(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            rb_tex_param(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            rb_tex_mipmaps(GL_TEXTURE_2D);
+            free(px);
+        }
+    }
 
     /* v77: the raw-input VAO for the GPU vertex path. Same index buffer;
      * its attribute arrays are pointed per batch (nv2a_gl_draw_raw). */
@@ -4793,7 +4825,12 @@ static void apply_state(const NvGlState *st, const GlSurf *s)
         isc[i] = t->cube;
         tsc[i][0] = t->normalised ? 1.0f : (t->width ? 1.0f / (float)t->width : 1.0f);
         tsc[i][1] = t->normalised ? 1.0f : (t->height ? 1.0f / (float)t->height : 1.0f);
-        if (tv[i]) {
+        if (tv[i] && i == 0 && st->sun && s_suntex) {
+            /* v315d: our sun in place of the game's sun's glow */
+            tv[i] = 1;
+            rb_unit_bind(0, GL_TEXTURE_2D, s_suntex);
+            rb_unit_bind(4, GL_TEXTURE_CUBE_MAP, s_whitecube);
+        } else if (tv[i]) {
             /* Always: bind_texture is also where a changed image is noticed. */
             bind_texture(i, t);
             /* The other binding point of the stage gets the stand-in. */
