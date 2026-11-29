@@ -2382,16 +2382,21 @@ static int init_gl(void)
             int x, y;
             /* v315i: the disc half as wide, the glow three times as far (to
              * 0.315 of the half width: 18 times the disc's radius) */
-            const float rc = 0.0175f, rg = 0.315f, aa = 1.5f / (SN / 2);
+            /* v315j: the glow half as far again (0.4725), and it starts nearer
+             * the disc's own brightness (0.85, was 0.55) at an edge softened
+             * over a fifth of the radius, falling off faster */
+            const float rc = 0.0175f, rg = 0.4725f, aa = 0.1f * rc;
             for (y = 0; y < SN; y++)
                 for (x = 0; x < SN; x++) {
                     float dx = (x + 0.5f) / (SN / 2) - 1.0f, dy = (y + 0.5f) / (SN / 2) - 1.0f;
                     float d = sqrtf(dx * dx + dy * dy), a, g;
                     /* the disc's edge smoothed over a pixel and a half */
                     float in0 = d <= rc - aa ? 1.0f : d >= rc + aa ? 0.0f : (rc + aa - d) / (2 * aa);
-                    /* the glow: from 0.55 at the edge to nothing at rg, eased */
+                    /* the glow: from 0.85 at the edge to nothing at rg, falling
+                     * fast at first (the fourth power: not a flat bright blob
+                     * over a pale sky) */
                     g = d >= rg ? 0.0f : d <= rc ? 1.0f : 1.0f - (d - rc) / (rg - rc);
-                    g = 0.55f * g * g;
+                    g = 0.85f * (g * g) * (g * g);
                     a = in0 + (1.0f - in0) * g;
                     px[(size_t)y * SN + x] = ((uint32_t)(a * 255.0f + 0.5f) << 24) | (255u << 16)
                                            | (200u << 8) | 45u;   /* yellowish (added on: pale yellow over the sky) */
