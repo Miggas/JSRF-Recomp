@@ -2376,11 +2376,13 @@ static int init_gl(void)
          * its tint, added on), in the middle of the quad; the rest clear.
          * v315h: a smaller yellowish disc, hard-edged, and a glow of the same
          * colour fading out from its edge to three times its diameter */
-        enum { SN = 1024 };
+        enum { SN = 2048 };   /* v315i: the smaller disc keeps a sharp edge */
         uint32_t *px = (uint32_t *)malloc((size_t)SN * SN * 4);
         if (px) {
             int x, y;
-            const float rc = 0.035f, rg = 3.0f * rc, aa = 1.5f / (SN / 2);
+            /* v315i: the disc half as wide, the glow three times as far (to
+             * 0.315 of the half width: 18 times the disc's radius) */
+            const float rc = 0.0175f, rg = 0.315f, aa = 1.5f / (SN / 2);
             for (y = 0; y < SN; y++)
                 for (x = 0; x < SN; x++) {
                     float dx = (x + 0.5f) / (SN / 2) - 1.0f, dy = (y + 0.5f) / (SN / 2) - 1.0f;
