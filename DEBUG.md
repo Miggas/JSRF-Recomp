@@ -78,6 +78,7 @@ Back to the main guide: [README.md](README.md#6-settings-jsrfini).
 | `RECOMP_CACHE_DIR=…` | Where the Xbox hard-disk cache goes (default: `cache` in the game folder). |
 | `RECOMP_CACHE_FROM_GAME=0` | Let the game copy its files into the cache as on a console, instead of reading them from `Media`. |
 | `RECOMP_DEVICE_DIR=…` | Where the emulated disk's partition images go (default: a folder in the system's temporary folder). |
+| `XBOX_KERNEL_LOG=1` | Write the kernel layer's log lines to `xbox_kernel.log` as well (by default they're in the normal log). |
 | `RECOMP_SAVE_DIR=…` | Where the old `savegame` folder is looked for and tidied (default: in the game folder). Your save itself stays in `UDATA`. |
 
 ## Free camera

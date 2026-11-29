@@ -402,8 +402,16 @@ void xbox_kernel_init(void)
     InitializeCriticalSection(&g_log_cs);
     g_log_cs_init = TRUE;
 
-    /* Try to open log file, fall back to stderr */
-    g_log_file = fopen("xbox_kernel.log", "w");
+    /* v315a: the kernel layer's lines go to stderr, into the game's own log
+     * (stderr_*.txt) with everything else; xbox_kernel.log, written beside
+     * the game on every start, held a part of the same story apart from the
+     * rest (Miggas: is it needed?). XBOX_KERNEL_LOG=1 writes that file again
+     * (or XBOX_KERNEL_LOG=<file name>). */
+    {
+        const char *kl = getenv("XBOX_KERNEL_LOG");
+        if (kl && kl[0] && kl[0] != '0')
+            g_log_file = fopen(strcmp(kl, "1") ? kl : "xbox_kernel.log", "w");
+    }
 
     /* Set log level from environment variable if present */
     const char* log_env = getenv("XBOX_LOG_LEVEL");
