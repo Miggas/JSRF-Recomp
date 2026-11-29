@@ -59,7 +59,7 @@
 #include <sys/stat.h>
 #include "util.h"
 
-#define MODTOOL_VERSION "m29u"
+#define MODTOOL_VERSION "m29v"
 
 /* ---- the files ---- */
 
@@ -241,6 +241,33 @@ static int want_ext(const char *n)
         || !SDL_strcasecmp(d, ".jtx") || !SDL_strcasecmp(d, ".adx");   /* m14: the music */
 }
 
+
+/* m29v: everything the tool makes goes into one folder in the game folder,
+ * "modTool files" (Idea by Miggas: backups, edits and exports were each a
+ * folder of their own beside Media). The first time, the old folders are
+ * moved into it. */
+#define TOOL_DIR "modTool files"
+static const char *tdir(void)
+{
+    static char t[LPATH], for_game[LPATH];
+    if (strcmp(for_game, s_game)) {
+        static const char *old[] = { "mod_backups", "texture_edits", "model_exports",
+                                     "item_exports", "stage_exports", "sound_edits" };
+        char from[LPATH], to[LPATH];
+        int i;
+        snprintf(for_game, sizeof for_game, "%s", s_game);
+        pjoin(t, s_game, TOOL_DIR);
+        make_dirs(t);
+        for (i = 0; i < (int)(sizeof old / sizeof old[0]); i++) {
+            pjoin(from, s_game, old[i]);
+            pjoin(to, t, old[i]);
+            if (is_dir(from) && !is_dir(to) && rename(from, to) == 0)
+                SDL_Log("moved %s into %s", from, t);
+        }
+    }
+    return t;
+}
+
 static void game_path(char *out, const char *rel)        /* the original */
 {
     char r[LPATH], *p;
@@ -254,7 +281,7 @@ static void backup_path(char *out, const char *rel)      /* its original, kept *
     char r[LPATH], *p;
     snprintf(r, sizeof r, "mod_backups/%s", rel);
     for (p = r; *p; p++) if (*p == '/') *p = SEP[0];
-    pjoin(out, s_game, r);
+    pjoin(out, tdir(), r);
 }
 
 /* m1b: the game copies most of its files (characters, stages, objects,
@@ -264,6 +291,14 @@ static void backup_path(char *out, const char *rel)      /* its original, kept *
 static void cache_path(char *out, const char *rel)
 {
     char r[LPATH], *p;
+    /* m29v: the recomp's v315 keeps its cache in "cache" and reads the game
+     * folder's files instead of copying them (copies only with
+     * RECOMP_CACHE_FROM_GAME=0); older versions: savegame/Cache */
+    snprintf(r, sizeof r, "cache/%s", rel);
+    for (p = r; *p; p++) if (*p == '/') *p = SEP[0];
+    pjoin(out, s_game, r);
+    if (is_file(out))
+        return;
     snprintf(r, sizeof r, "savegame/Cache/%s", rel);
     for (p = r; *p; p++) if (*p == '/') *p = SEP[0];
     pjoin(out, s_game, r);
@@ -293,7 +328,7 @@ static void edit_path(char *out, const char *rel, int n)  /* where a texture is 
     snprintf(nm, sizeof nm, "texture_edits" SEP "%s", rel + (strncmp(rel, "Media/", 6) ? 0 : 6));
     for (p = nm + 14; *p; p++) if (*p == '/' || *p == '.') *p = '_';
     snprintf(nm + strlen(nm), sizeof nm - strlen(nm), "_%d.png", n);
-    pjoin(out, s_game, nm);
+    pjoin(out, tdir(), nm);
 }
 
 /* ---- scanning, on a thread ---- */
@@ -375,6 +410,7 @@ static int scan_thread(void *u)
 {
     char media[LPATH];
     (void)u;
+    (void)tdir();                              /* m29v: the tool's folder, old ones moved in */
     pjoin(media, s_game, "Media");
     walk(media, "Media");
     SDL_AtomicSet(&s_scan_done, 1);
@@ -880,7 +916,7 @@ static void export_model(const JMesh *m)
     char base[600], dir[LPATH], obj[LPATH], mtl[LPATH], png[LPATH], nobj[700], nmtl[700], npng[700];
     int k, tk = -1;
     model_base(base, sizeof base, m);
-    pjoin(dir, s_game, "model_exports");
+    pjoin(dir, tdir(), "model_exports");
     make_dirs(dir);
     snprintf(nobj, sizeof nobj, "%s.obj", base);
     snprintf(nmtl, sizeof nmtl, "%s.mtl", base);
@@ -927,7 +963,7 @@ static void import_model(SDL_Renderer *ren, const JMesh *m, const char *path)
         model_base(base, sizeof base, m);
         snprintf(nobj, sizeof nobj, "%s.obj", base);
         snprintf(nsmd, sizeof nsmd, "%s.smd", base);
-        pjoin(dir, s_game, "model_exports");
+        pjoin(dir, tdir(), "model_exports");
         pjoin(in, dir, nobj);
         pjoin(smd, dir, nsmd);
         if (!stat(smd, &b) && (stat(in, &a) || b.st_mtime > a.st_mtime)) snprintf(in, sizeof in, "%s", smd);
@@ -994,7 +1030,7 @@ static void item_path(char *out, int k)
     snprintf(nm, sizeof nm, "item_exports" SEP "%s", s_files[s_sel_file].rel + (strncmp(s_files[s_sel_file].rel, "Media/", 6) ? 0 : 6));
     for (p = nm + 13; *p; p++) if (*p == '/' || *p == '.') *p = '_';
     snprintf(nm + strlen(nm), sizeof nm - strlen(nm), "_%d_%d.bin", s_items[k].norm_no, s_items[k].no);
-    pjoin(out, s_game, nm);
+    pjoin(out, tdir(), nm);
 }
 
 static void item_put(SDL_Renderer *ren, int k, const uint8_t *data, size_t len, const char *done)
@@ -1096,7 +1132,7 @@ static void items_window(struct nk_context *ctx, SDL_Renderer *ren, float row, f
             } else {
                 if (nk_button_label(ctx, "Edits folder")) {
                     char d[LPATH];
-                    pjoin(d, s_game, "item_exports");
+                    pjoin(d, tdir(), "item_exports");
                     make_dirs(d);
                     open_folder(d);
                 }
@@ -1313,7 +1349,7 @@ static void snd_path(char *out, const char *rel, int n)   /* where a sound is ex
     snprintf(nm, sizeof nm, "sound_edits" SEP "%s", rel + (strncmp(rel, "Media/", 6) ? 0 : 6));
     for (p = nm + 12; *p; p++) if (*p == '/' || *p == '.') *p = '_';
     snprintf(nm + strlen(nm), sizeof nm - strlen(nm), "_%d.wav", n);
-    pjoin(out, s_game, nm);
+    pjoin(out, tdir(), nm);
 }
 
 static void show_sound(int k)
@@ -1602,7 +1638,7 @@ static int restore_all(int go, int *bad)
 {
     char d[LPATH];
     int n = 0, b = 0;
-    pjoin(d, s_game, "mod_backups");
+    pjoin(d, tdir(), "mod_backups");
     if (!is_dir(d)) return 0;
     restore_walk(d, "", &n, &b, !go);
     if (bad) *bad = b;
@@ -2053,7 +2089,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
 
     if (s_stage_view && s3d_is_open()) {           /* m26: the stage viewer takes the rest */
         char ex[LPATH];
-        pjoin(ex, s_game, "stage_exports");
+        pjoin(ex, tdir(), "stage_exports");
         if (s3d_draw(ctx, ren, 0, top, (float)ww, (float)wh - top, row, s_msg, sizeof s_msg, ex, stage_files_ui)) {
             s3d_close();
             s_stage_view = 0;
@@ -2231,7 +2267,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
             if (nk_button_label(ctx, "Export all")) export_all_sounds();
             if (nk_button_label(ctx, "Edits folder")) {
                 char d[LPATH];
-                pjoin(d, s_game, "sound_edits");
+                pjoin(d, tdir(), "sound_edits");
                 make_dirs(d);
                 open_folder(d);
             }
@@ -2335,7 +2371,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
             if (nk_button_label(ctx, narrow ? "Import" : "Import PNG")) import_texture(ren, s_sel_tex, NULL);
             if (nk_button_label(ctx, narrow ? "Folder" : "Edits folder")) {
                 char d[LPATH];
-                pjoin(d, s_game, "texture_edits");
+                pjoin(d, tdir(), "texture_edits");
                 make_dirs(d);
                 open_folder(d);
             }
