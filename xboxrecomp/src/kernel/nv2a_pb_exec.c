@@ -3881,8 +3881,11 @@ static void sun_adjust(int kind, NvGlState *st)
         if (o.pos[3] > w1) w1 = o.pos[3];
         z0 += o.pos[2] * 0.25f;
     }
-    /* the sun only: far smaller glows (street lights, night stages) are not */
-    if (!(w0 > 0.0f) || w1 - w0 > w0 * 0.01f || x1 - x0 < 500.0f)
+    /* the sun only: far smaller glows (street lights, night stages) are not.
+     * v315f: it faces the eye, not the screen, so off the middle its corners'
+     * w differ (by up to half at the screen's corners): not to 1% (v315c,
+     * where the game's glow then showed at the edges) */
+    if (!(w0 > 0.0f) || w1 > w0 * 1.6f || x1 - x0 < 500.0f)
         return;
     if (dbg) {
         g_xbox_sunspot[0] = (x0 + x1) * 0.5f;
@@ -3891,9 +3894,20 @@ static void sun_adjust(int kind, NvGlState *st)
         g_xbox_sunspot_tex = s_gpu.texs[0].offset;
         g_xbox_sunspot_tick = GetTickCount();
     }
-    if (on && s_fit_w > w0 * 4.0f && (s_sky_w > s_fit_w || at > 0.0f)) {
-        double ws = (w0 + w1) * 0.5, wf = s_fit_w, b = (s_fit_z - z0) / (1.0 / ws - 1.0 / wf);
-        double wt = at > 0.0f ? at : 0.9 * s_sky_w, a = z0 + b / ws, zt = a - b / wt;
+    if (on) {
+        /* v315f: the last frame's numbers when this one's are missing (no sky
+         * or stage draw seen before it), so the game's glow never shows */
+        static double last_a, last_b, last_wt;
+        double ws = (w0 + w1) * 0.5, wf = s_fit_w, b = 0.0, wt = 0.0, a = 0.0, zt = 0.0;
+        if (s_fit_w > w0 * 4.0f && (s_sky_w > s_fit_w || at > 0.0f)) {
+            b = (s_fit_z - z0) / (1.0 / ws - 1.0 / wf);
+            wt = at > 0.0f ? at : 0.9 * s_sky_w;
+            a = z0 + b / ws;
+            if (b > 0.0) { last_a = a; last_b = b; last_wt = wt; }
+        } else if (last_b > 0.0) {
+            a = last_a; b = last_b; wt = last_wt;
+        }
+        zt = b > 0.0 ? a - b / wt : 0.0;
         if (b > 0.0 && zt > z0 && zt < st->zmax) {
             static unsigned next;
             st->zdirect_off = 0;
