@@ -2379,6 +2379,28 @@ static int init_gl(void)
          * colour fading out from its edge to three times its diameter */
         enum { SN = 2048 };   /* v315i: the smaller disc keeps a sharp edge */
         uint32_t *px = (uint32_t *)malloc((size_t)SN * SN * 4);
+        /* v316a: soft rays across the quad, painted in: 18 of them at
+         * scattered angles (a fixed sequence), each 1.5-5 degrees wide (a
+         * Gaussian across), 0.45-1 strong; 0.12 at most, fading out to 0.95
+         * of the half width and in from four disc radii */
+        enum { RT = 4096, NR = 18 };
+        static float rayt[RT];
+        uint32_t seed = 7u;
+        int ri, ti;
+        float ra[NR], rw[NR], rs[NR];
+        for (ri = 0; ri < NR; ri++) {
+            seed = seed * 1664525u + 1013904223u; ra[ri] = ((float)ri + ((seed >> 8) / 16777216.0f - 0.5f) * 0.7f) * 6.2831853f / NR;
+            seed = seed * 1664525u + 1013904223u; rw[ri] = (1.5f + 3.5f * ((seed >> 8) / 16777216.0f)) * 0.0174533f;
+            seed = seed * 1664525u + 1013904223u; rs[ri] = 0.45f + 0.55f * ((seed >> 8) / 16777216.0f);
+        }
+        for (ti = 0; ti < RT; ti++) {
+            float th = (float)ti * 6.2831853f / RT, v = 0.0f;
+            for (ri = 0; ri < NR; ri++) {
+                float dd = fabsf(fmodf(th - ra[ri] + 3.0f * 3.14159265f, 6.2831853f) - 3.14159265f) / rw[ri];
+                v += rs[ri] * expf(-dd * dd);
+            }
+            rayt[ti] = v > 1.0f ? 1.0f : v;
+        }
         if (px) {
             int x, y;
             /* v315i: the disc half as wide, the glow three times as far (to
@@ -2398,6 +2420,13 @@ static int init_gl(void)
                      * over a pale sky) */
                     g = d >= rg ? 0.0f : d <= rc ? 1.0f : 1.0f - (d - rc) / (rg - rc);
                     g = 0.85f * (g * g) * (g * g);
+                    {   /* v316a: the rays */
+                        float f = d >= 0.95f ? 0.0f : (1.0f - d / 0.95f), th = atan2f(dy, dx);
+                        int t = (int)((th < 0.0f ? th + 6.2831853f : th) * (RT / 6.2831853f)) % RT;
+                        float rn = d / (4.0f * rc);
+                        g += 0.12f * rayt[t] * f * f * (rn < 1.0f ? rn : 1.0f);
+                        if (g > 1.0f) g = 1.0f;
+                    }
                     a = in0 + (1.0f - in0) * g;
                     px[(size_t)y * SN + x] = ((uint32_t)(a * 255.0f + 0.5f) << 24) | (255u << 16)
                                            | (200u << 8) | 45u;   /* yellowish (added on: pale yellow over the sky) */
@@ -6219,9 +6248,9 @@ static void see_before(const NvGlState *st)
 }
 
 /* v316: how much of our sun's disc is seen, for the lens flare. After the
- * sun's draw, twice more with nothing written: only the disc (the alpha test
- * above 0.75: the glow is below), first with the depth test (what's seen),
- * then without (what would be); the two counts read four sun draws later. */
+ * sun's draw, twice more with nothing written: only the disc (the alpha test), first with the depth test (what's seen),
+ * then without (what would be); the two counts read four sun draws later.
+ * v316a: above 0.94 (the glow starts at 0.85 at the disc's edge). */
 static int lensflare_on(void)
 {
     static int v = -1;
@@ -6260,7 +6289,7 @@ static void sun_queries(const NvGlState *st, const GlSurf *s, GLsizei n, const v
     q.color_mask = 0;
     q.alpha_test = 1;
     q.alpha_func = 0x204;               /* greater */
-    q.alpha_ref = 0xC0;
+    q.alpha_ref = 0xF0;                 /* v316a: the glow reaches 0.85, the rays add a little */
     apply_state(&q, s);
     rb_query_begin(qa[i]);
     rb_draw_elements(GL_TRIANGLES, n, GL_UNSIGNED_INT, at, base);
