@@ -59,7 +59,7 @@
 #include <sys/stat.h>
 #include "util.h"
 
-#define MODTOOL_VERSION "m29z"
+#define MODTOOL_VERSION "m30"
 
 /* ---- the files ---- */
 
@@ -2336,26 +2336,28 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
                 }
             }
             else if (sn->fmt == JS_ADX) nk_label(ctx, "Plays once (no loop in the file)", NK_TEXT_LEFT);
-            nk_label_colored(ctx, s_cur_modded ? "Modded (original in mod_backups)" : "Original",
-                             NK_TEXT_LEFT, s_cur_modded ? nk_rgb(240, 175, 30) : nk_rgb(150, 150, 160));
-            nk_layout_row_dynamic(ctx, row, 3);
-            if (nk_button_label(ctx, playing ? "Stop" : "Play")) { if (playing) stop_sound(); else play_sound(); }
-            if (nk_button_label(ctx, "Export WAV")) export_sound(s_sel_snd, 0);
-            if (nk_button_label(ctx, "Import WAV")) import_sound(s_sel_snd, NULL);
-            {   /* m29z: the volume, for listening only (the file isn't changed) */
+            {   /* m29z: the volume, for listening only (the file isn't changed);
+                   m30: smaller, below the Loop box */
                 int v = s_volume;
-                nk_layout_row_begin(ctx, NK_STATIC, row, 2);
-                nk_layout_row_push(ctx, 90);
+                nk_layout_row_begin(ctx, NK_STATIC, row - 6, 2);
+                nk_layout_row_push(ctx, 110);
                 nk_labelf(ctx, NK_TEXT_LEFT, "Volume %d%%", s_volume);
-                nk_layout_row_push(ctx, nk_window_get_content_region(ctx).w - 100);
+                nk_layout_row_push(ctx, 140);
                 nk_slider_int(ctx, 0, &v, 100, 1);
                 nk_layout_row_end(ctx);
+                nk_layout_row_dynamic(ctx, row - 6, 1);   /* back to the labels' rows */
                 if (v != s_volume) {
                     s_volume = v;
                     if (s_audio) { SDL_LockAudioDevice(s_audio); set_cb_gain(); SDL_UnlockAudioDevice(s_audio); }
                     else set_cb_gain();
                 }
             }
+            nk_label_colored(ctx, s_cur_modded ? "Modded (original in mod_backups)" : "Original",
+                             NK_TEXT_LEFT, s_cur_modded ? nk_rgb(240, 175, 30) : nk_rgb(150, 150, 160));
+            nk_layout_row_dynamic(ctx, row, 3);
+            if (nk_button_label(ctx, playing ? "Stop" : "Play")) { if (playing) stop_sound(); else play_sound(); }
+            if (nk_button_label(ctx, "Export WAV")) export_sound(s_sel_snd, 0);
+            if (nk_button_label(ctx, "Import WAV")) import_sound(s_sel_snd, NULL);
             nk_layout_row_dynamic(ctx, row, 3);
             if (nk_button_label(ctx, "Export all")) export_all_sounds();
             if (nk_button_label(ctx, "Edits folder")) {
