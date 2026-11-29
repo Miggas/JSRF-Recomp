@@ -16,6 +16,12 @@ extern volatile int g_xbox_nmarks;
 extern volatile unsigned g_xbox_marks_tick;   /* GetTickCount() when last set: shown for 300 ms */
 extern char g_xbox_marks_title[96];           /* a line at the top right */
 
+/* v315c: the game's own sun, as the renderer saw it last (JSRF: a 4-corner
+ * additive 256x256 sprite at a fixed far depth): its middle in the game's
+ * 640 x 480 units (squeezed in widescreen), its width, its texture */
+extern volatile float g_xbox_sunspot[3];
+extern volatile unsigned g_xbox_sunspot_tick, g_xbox_sunspot_tex;
+
 /* kernel_file.c: told of each file the title opens (host path, UTF-8) */
 extern void (*g_xbox_on_open)(const char *host_path);
 

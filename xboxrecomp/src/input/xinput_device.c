@@ -631,6 +631,8 @@ XboxMark g_xbox_marks[4];
 volatile int g_xbox_nmarks;
 volatile unsigned g_xbox_marks_tick;
 char g_xbox_marks_title[96];
+volatile float g_xbox_sunspot[3];            /* v315c */
+volatile unsigned g_xbox_sunspot_tick, g_xbox_sunspot_tex;
 static volatile LONG s_ph_allowed, s_ph_shots, s_ph_resets;
 static BYTE s_ph_r3[QD_IDX], s_ph_l3[QD_IDX];
 static XBOX_GAMEPAD s_ph_pad[QD_IDX];

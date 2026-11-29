@@ -20,6 +20,14 @@
  * in the game's own (squeezed in widescreen: those of the F9 draw log's
  * boxes, RECOMP_GL_DRAWLOG=1), so the game's sun draw can be found among
  * the draws near them.
+ *
+ * v315c: the game holds the stage's .bin open while it loads it (no sharing),
+ * so it's read once the game has let go: tried again each second from the
+ * camera's frames. And the game's own sun is found among the draws (the
+ * renderer's sunspot_check: a far, additive 256x256 quad facing the camera):
+ * a magenta mark "game sun" on it, and the direction it lies in from the
+ * camera (the mark's place turned back into a ray), averaged, logged beside
+ * the stage's direction with the angle between them.
  */
 
 #include <math.h>
@@ -47,6 +55,10 @@ static int sun_on = -1;
 static volatile int sun_have;
 static float sun_dir[3];
 static char sun_stage[16];
+static char sun_pending[1024];   /* v315c: a stage's .bin not read yet */
+static int sun_tries;
+static double sun_game[3];       /* v315c: the game's sun's direction, summed */
+static int sun_game_n;
 
 static int sun_enabled(void)
 {
@@ -118,10 +130,16 @@ static void sun_opened(const char *path)
             || nm[6] != '.' || (nm[7] | 32) != 'b' || (nm[8] | 32) != 'i' || (nm[9] | 32) != 'n')
         return;
     b = sun_read(path, &n);
-    if (!b) {
-        fprintf(stderr, "[SUN] %s: can't be read\n", nm);
+    if (!b) {   /* v315c: the game has it open; again from the frames */
+        if (strcmp(sun_pending, path)) {
+            snprintf(sun_pending, sizeof sun_pending, "%s", path);
+            sun_tries = 0;
+            fprintf(stderr, "[SUN] %s: open in the game, read when it's let go\n", nm);
+        }
         return;
     }
+    if (!strcmp(sun_pending, path))
+        sun_pending[0] = 0;
     o2 = rd32(b + 16);
     s2 = rd32(b + 20);
     if (n < 24 || o2 + 12 > n || o2 + s2 > n || s2 < 12) {
@@ -166,6 +184,8 @@ static void sun_opened(const char *path)
         memcpy(sun_stage, nm, 5);
         sun_stage[5] = 0;
         sun_have = 1;
+        sun_game[0] = sun_game[1] = sun_game[2] = 0.0;   /* v315c: a new stage */
+        sun_game_n = 0;
     }
     free(b);
 }
@@ -215,11 +235,25 @@ static int sun_project(const double *d, const double *xa, const double *ya, cons
 /* After the camera's publication for drawing (recomp_manual.c) */
 void jsrf_sun_frame(uint32_t cam)
 {
-    static DWORD next_log;
-    double eye[3], tgt[3], za[3], xa[3], ya[3], up[3] = { 0, 1, 0 }, t, k, d[2][3];
-    int i, j, off[2] = { 0, 0 }, vis[2];
-    float mx[2], my[2];
-    if (!sun_enabled() || !sun_have || cam < 0x10000u || cam + 0x68u > (uint32_t)xbox_GetMappedSize())
+    static DWORD next_log, next_try;
+    double eye[3], tgt[3], za[3], xa[3], ya[3], up[3] = { 0, 1, 0 }, t, k, d[2][3], gd[3] = { 0, 0, 0 };
+    int i, j, off[2] = { 0, 0 }, vis[2], seen = 0, nm = 2;
+    float mx[2], my[2], gx = 0, gy = 0;
+    if (!sun_enabled())
+        return;
+    if (sun_pending[0] && (int32_t)(GetTickCount() - next_try) >= 0) {   /* v315c */
+        char p[1024];
+        next_try = GetTickCount() + 1000;
+        memcpy(p, sun_pending, sizeof p);
+        if (++sun_tries > 30) {
+            const char *nm2 = strrchr(p, '\\') ? strrchr(p, '\\') + 1 : strrchr(p, '/') ? strrchr(p, '/') + 1 : p;
+            fprintf(stderr, "[SUN] %s: still can't be read, given up\n", nm2);
+            sun_pending[0] = 0;
+        } else {
+            sun_opened(p);
+        }
+    }
+    if (cam < 0x10000u || cam + 0x68u > (uint32_t)xbox_GetMappedSize())
         return;
     if (!jsrf_cam_tan(&t) || !(t > 0.05 && t < 10.0))
         return;
@@ -237,6 +271,42 @@ void jsrf_sun_frame(uint32_t cam)
     k = xbox_WidescreenK();
     if (!(k > 0.2 && k <= 1.0))
         k = 1.0;
+    if ((unsigned)(GetTickCount() - g_xbox_sunspot_tick) < 200u) {
+        /* v315c: the game's sun drawn lately: its place on the screen (the
+         * overlay's units) and back into the direction it lies in */
+        double cx, cy, l;
+        gx = (float)(320.0 + ((double)g_xbox_sunspot[0] - 320.0) / k);
+        gy = g_xbox_sunspot[1];
+        cx = ((double)gx - 320.0) / 320.0 * t;
+        cy = -((double)gy - 240.0) / 240.0 * t * 0.75;
+        for (j = 0; j < 3; j++)
+            gd[j] = xa[j] * cx + ya[j] * cy + za[j];
+        l = sqrt(dot3(gd, gd));
+        if (l > 1e-9) {
+            for (j = 0; j < 3; j++) {
+                gd[j] /= l;
+                sun_game[j] += gd[j];
+            }
+            sun_game_n++;
+            seen = 1;
+        }
+    }
+    {
+        XboxMark *m = &g_xbox_marks[2];
+        m->on = seen;
+        m->x = gx;
+        m->y = gy;
+        m->rgba = 0xFF40FFFFu;
+        snprintf(m->label, sizeof m->label, "game sun");
+        nm = 3;
+    }
+    if (!sun_have) {   /* no stage direction yet: the game's sun alone */
+        g_xbox_marks[0].on = g_xbox_marks[1].on = 0;
+        g_xbox_nmarks = nm;
+        snprintf(g_xbox_marks_title, sizeof g_xbox_marks_title, "stage direction not read yet");
+        g_xbox_marks_tick = GetTickCount();
+        return;
+    }
     for (j = 0; j < 3; j++) {
         d[0][j] = -sun_dir[j];
         d[1][j] = sun_dir[j];
@@ -251,7 +321,7 @@ void jsrf_sun_frame(uint32_t cam)
         m->rgba = i ? 0x40E0F0FFu : 0xFFD020FFu;
         snprintf(m->label, sizeof m->label, "%s%s", i ? "+dir" : "-dir", off[i] ? " (off screen)" : "");
     }
-    g_xbox_nmarks = 2;
+    g_xbox_nmarks = nm;
     snprintf(g_xbox_marks_title, sizeof g_xbox_marks_title, "%s  dir %.2f %.2f %.2f", sun_stage,
              (double)sun_dir[0], (double)sun_dir[1], (double)sun_dir[2]);
     g_xbox_marks_tick = GetTickCount();
@@ -263,5 +333,14 @@ void jsrf_sun_frame(uint32_t cam)
                 2.0 * atan(t) * 57.29578, k,
                 vis[0] ? (off[0] ? "edge" : "at") : "behind", mx[0], my[0], 320.0 + (mx[0] - 320.0) * k, my[0],
                 vis[1] ? (off[1] ? "edge" : "at") : "behind", mx[1], my[1], 320.0 + (mx[1] - 320.0) * k, my[1]);
+        if (sun_game_n > 0) {   /* v315c: the game's sun, its direction averaged so far */
+            double a[3] = { sun_game[0], sun_game[1], sun_game[2] }, s[3] = { sun_dir[0], sun_dir[1], sun_dir[2] }, c;
+            norm3(a);
+            c = dot3(a, s);
+            fprintf(stderr, "[SUN] %s game sun (tex %08X, %.0f wide)%s: direction %.3f %.3f %.3f from %d frames;"
+                    " %.1f deg from +dir, %.1f deg from -dir\n", sun_stage, g_xbox_sunspot_tex,
+                    (double)g_xbox_sunspot[2], seen ? " on screen" : " (not now)", a[0], a[1], a[2], sun_game_n,
+                    acos(c > 1 ? 1 : c < -1 ? -1 : c) * 57.29578, acos(-c > 1 ? 1 : -c < -1 ? -1 : -c) * 57.29578);
+        }
     }
 }

@@ -3795,9 +3795,46 @@ static int ws_span(int kind, const NvGlState *st, uint32_t maxn, float *lo, floa
  * the same box. */
 static void drawlog_ff(void);   /* v313q */
 #include "xbox_marks.h"         /* v315b: the sun diagnostic's marks, in the snapshot's head */
+/* v315c: the sun diagnostic (RECOMP_SUN_DEBUG=1): the game's sun is a
+ * fixed-function quad (4 corners), added (source alpha, one), its texture
+ * 256x256, depth tested but not written, every corner at the same w (a
+ * sprite facing the camera, far away). Its middle is noted for jsrf_sun.c. */
+static void sunspot_check(int kind, const NvGlState *st)
+{
+    static int on = -1;
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, w0 = 1e9f, w1 = -1e9f;
+    uint32_t i;
+    if (on < 0) {
+        const char *e = getenv("RECOMP_SUN_DEBUG");
+        on = e && e[0] == '1';
+    }
+    if (!on || kind != XK_FIXED || st->screen_space || s_gpu.idx_count != 4 || !st->blend_enable
+            || st->blend_sfactor != 0x302 || st->blend_dfactor != 1 || st->depth_mask || !st->depth_test
+            || !s_gpu.texs[0].valid || s_gpu.texs[0].width != 256 || s_gpu.texs[0].height != 256)
+        return;
+    for (i = 0; i < 4; i++) {
+        Nv2aVshOutput o;
+        ff_transform(s_gpu.idx[i], &o);
+        if (o.pos[0] < x0) x0 = o.pos[0];
+        if (o.pos[0] > x1) x1 = o.pos[0];
+        if (o.pos[1] < y0) y0 = o.pos[1];
+        if (o.pos[1] > y1) y1 = o.pos[1];
+        if (o.pos[3] < w0) w0 = o.pos[3];
+        if (o.pos[3] > w1) w1 = o.pos[3];
+    }
+    if (!(w0 > 0.0f) || w1 - w0 > w0 * 0.01f)
+        return;
+    g_xbox_sunspot[0] = (x0 + x1) * 0.5f;
+    g_xbox_sunspot[1] = (y0 + y1) * 0.5f;
+    g_xbox_sunspot[2] = x1 - x0;
+    g_xbox_sunspot_tex = s_gpu.texs[0].offset;
+    g_xbox_sunspot_tick = GetTickCount();
+}
+
 static void drawlog(int kind, const NvGlState *st)
 {
     static int on = -1, was;
+    sunspot_check(kind, st);            /* v315c */
     static unsigned left, total, nmax;
     uint32_t i, n = s_gpu.idx_count;
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f,
