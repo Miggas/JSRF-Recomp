@@ -5,7 +5,7 @@
  * original is kept in mod_backups/ at the game's own path
  * (mod_backups/Media/Player/Beat.dat); Undo puts it back. (m1b: m1 saved
  * edited files to mods/ for the recomp to open instead: not seen by the
- * game, Miggas; in place needs nothing from the recomp.)
+ * game; in place needs nothing from the recomp.)
  *
  * The window is drawn with Nuklear (third_party/nuklear) on SDL2, as the
  * launcher's. File formats: see jtex.h. */
@@ -74,7 +74,7 @@ typedef struct {
     char secname[48], label[96];
 } Entry;
 
-/* m3b: tabs by what the files hold (Miggas), each in collapsible sections */
+/* m3b: tabs by what the files hold, each in collapsible sections */
 enum { CAT_ALL, CAT_CHAR, CAT_GRAF, CAT_STAGE, CAT_OBJ, CAT_EVENT, CAT_UI, CAT_MISSION, CAT_OTHER, CAT_SOUND, CAT_N };
 static const char *const CAT_NAMES[CAT_N] = {
     "All", "Characters", "Graffiti", "Stages", "Objects", "Cutscenes", "Menus & HUD", "Missions", "Other", "Sounds" };
@@ -106,9 +106,9 @@ static void classify(Entry *e)
 {
     static const struct { const char *dir; int cat, sec; const char *name; } m[] = {
         { "Player", CAT_CHAR, 0, "Characters" },
-        { "Mark/PRESS", CAT_OTHER, 10, "Graffiti sheets" },   /* m22: not listed (Miggas) */
+        { "Mark/PRESS", CAT_OTHER, 10, "Graffiti sheets" },   /* m22: not listed */
         { "Mark/DEFAULT", CAT_GRAF, 11, "Default graffiti" },
-        { "Mark", CAT_UI, 8, "Graffiti editor" },             /* m22: a menu's (Miggas) */
+        { "Mark", CAT_UI, 8, "Graffiti editor" },             /* m22: a menu's */
         { "Stage/Custom", CAT_STAGE, 1, "Custom" },
         { "Stage", CAT_STAGE, 0, "Areas" },
         { "StgObj", CAT_OBJ, 0, "Street objects" }, { "People", CAT_OBJ, 1, "Pedestrians" },
@@ -149,13 +149,13 @@ static void classify(Entry *e)
         const char *nm = char_name(base);
         if (nm) snprintf(e->label, sizeof e->label, "%s", nm);
     } else if (!SDL_strncasecmp(r, "Mark/TEX/", 9)) {
-        /* graffiti by size: grf_0_ SS ... grf_4_ XL (Miggas), the rest after */
+        /* graffiti by size: grf_0_ SS ... grf_4_ XL, the rest after */
         e->cat = CAT_GRAF;
         if (!SDL_strncasecmp(base, "grf_", 4) && base[4] >= '0' && base[4] <= '4' && base[5] == '_') {
             e->sec = base[4] - '0';
             snprintf(e->secname, sizeof e->secname, "%s", graf[e->sec]);
             /* m22: one entry a graffiti, its .grf (its .prs follows it),
-             * shown by its number (Miggas) */
+             * shown by its number */
             {
                 const char *dot = strrchr(base, '.');
                 int nl = dot ? (int)(dot - (base + 6)) : (int)strlen(base + 6);
@@ -169,7 +169,7 @@ static void classify(Entry *e)
             }
         } else if ((!SDL_strncasecmp(base, "rpolice_", 8) || !SDL_strncasecmp(base, "sai_", 4))
                    && strchr(base, '_')[1] >= '0' && strchr(base, '_')[1] <= '9') {
-            /* m24: the rivals' graffiti (Miggas): rpolice_<size>_.. the
+            /* m24: the rivals' graffiti: rpolice_<size>_.. the
              * Rokkaku Police's, sai_<size>_.. the Golden Rhinos'; the size
              * as the player's, the other number nothing: one entry each (its
              * .grf, its .prs following it), shown by its size */
@@ -192,7 +192,7 @@ static void classify(Entry *e)
     }
 }
 
-/* m3c: the tabs shown (Miggas: no All, Missions or Other; their files
+/* m3c: the tabs shown (no All, Missions or Other; their files
  * aren't listed) */
 static const int TABS[] = { CAT_CHAR, CAT_GRAF, CAT_STAGE, CAT_OBJ, CAT_EVENT, CAT_UI, CAT_SOUND };
 #define NTABS ((int)(sizeof TABS / sizeof TABS[0]))
@@ -249,7 +249,7 @@ static int want_ext(const char *n)
 
 
 /* m29v: everything the tool makes goes into one folder in the game folder,
- * "modTool files" (Idea by Miggas: backups, edits and exports were each a
+ * "modTool files" (backups, edits and exports were each a
  * folder of their own beside Media). The first time, the old folders are
  * moved into it. */
 #define TOOL_DIR "modTool files"
@@ -313,7 +313,7 @@ static void cache_path(char *out, const char *rel)
 /* m1c: the cached copies are padded to whole 512-byte sectors (Rapid99.bin
  * 358608 bytes in the game folder, 358912 in the cache), and the game
  * reads them by their padded size; written unpadded the read failed and the
- * character select waited forever (Miggas). The copy keeps its size, at
+ * character select waited forever. The copy keeps its size, at
  * least the data's rounded up to 512, the rest zero. */
 static int write_cache(const char *cp, const uint8_t *data, size_t n)   /* the copy: n rounded up to 512 */
 {
@@ -646,7 +646,7 @@ static void export_texture(int k)
 }
 
 /* rgba w x h to tw x th, bilinear */
-/* m20: Lanczos (a = 3) resampling, Miggas's pick, rows then columns, the
+/* m20: Lanczos (a = 3) resampling, rows then columns, the
  * filter widened by the scale when shrinking; colours weighted by their
  * alpha (premultiplied) so transparent pixels don't darken the edges */
 static double lanczos3(double x)
@@ -722,7 +722,7 @@ static uint8_t *resize(const uint8_t *src, int w, int h, int tw, int th)
     return d;
 }
 
-/* m20: an image for graffiti texture k (Miggas): the size its original
+/* m20: an image for graffiti texture k: the size its original
  * times 1, 2 or 4, the biggest the image fits in without being enlarged
  * (the original when none), the image fitted in by Lanczos, its shape kept,
  * centred, transparent around it. *tw, *th the size; NULL failed */
@@ -792,7 +792,7 @@ static int store_file(const char *done)
     return 0;
 }
 
-/* ---- m22: graffiti thumbnails in the file list (Miggas), made as they're
+/* ---- m22: graffiti thumbnails in the file list, made as they're
  * shown (a few a frame), dropped when the file changes ---- */
 #define THUMB_H 32
 typedef struct { char rel[512]; SDL_Texture *tx; int w, h; } Thumb;
@@ -869,7 +869,7 @@ static int store_rel(const char *rel, const uint8_t *buf, size_t size)
 
 /* m22: a graffiti's .grf just saved with px (its w x h): the same picture
  * into its .prs, at the .prs's own size (the game's copy; the JSRF recomp
- * shows the .grf), so the two are one graffiti (Miggas). 0 done, 1 none */
+ * shows the .grf), so the two are one graffiti. 0 done, 1 none */
 static int sync_prs(const char *grf_rel, const uint8_t *px, int w, int h)
 {
     char rel[512], p[LPATH];
@@ -1545,7 +1545,7 @@ static void import_texture(SDL_Renderer *ren, int k, const char *png)
     px = stbi_load_from_memory((const stbi_uc *)b, (int)n, &w, &h, &c, 4);
     free(b);
     if (!px) { snprintf(s_msg, sizeof s_msg, "%s isn't an image the tool reads (PNG, TGA, JPG, BMP, GIF or PSD).", in); return; }
-    /* m2: a bigger texture (Miggas): square, 512, 1024, 2048 or 4096, in a
+    /* m2: a bigger texture: square, 512, 1024, 2048 or 4096, in a
      * .dat. m16: graffiti too; m17: up to 4 times their original size (the
      * JSRF recomp shows them, v310); m20: any image, fitted */
     if (!t->box && t->hdr == (size_t)-1 && !jt_raw_max(&s_cur, k, &mw, &mh)) {
@@ -1841,7 +1841,7 @@ static int cmp_view(const void *a, const void *b)
 
 static char *s_dropped;                  /* a file dropped on the window */
 
-/* m5: narrower lists, the texture, the 3D view on the right (Miggas) */
+/* m5: narrower lists, the texture, the 3D view on the right */
 #define LW_FILES 240.0f
 #define LW_TEX 180.0f
 
@@ -1881,7 +1881,7 @@ static void stage_list(void)
     if (is_dir(dir)) list_dir(dir, stage_list_cb, NULL);
     qsort(s_stages, (size_t)s_nstages, sizeof s_stages[0], cmp_stage);
 }
-static const char *stage_title(const char *name, int custom)   /* the maps, by number (Miggas) */
+static const char *stage_title(const char *name, int custom)   /* the maps, by number */
 {
     static const struct { const char *n, *t; } T[] = {
         { "Stg00", "Garage" }, { "Stg10", "Shibuya Terminal" }, { "Stg11", "Chuo Street" },
@@ -2058,7 +2058,7 @@ static void open_stage(const char *name, int custom)
 static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
 {
     const float row = 30, top = 128;
-    /* m15: the 3D view only for a file with models (Miggas); without it the texture or sound gets its room */
+    /* m15: the 3D view only for a file with models; without it the texture or sound gets its room */
     const int show3d = s_sel_file >= 0 && v3d_count() > 0;
     const float tex_w = ((float)ww - LW_FILES - LW_TEX) * (show3d ? 0.55f : 1.0f);
     int busy = SDL_AtomicGet(&s_scan_busy), i;
@@ -2189,7 +2189,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
         nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, s_filter, sizeof s_filter, nk_filter_default);
         if (s_tab == CAT_STAGE && s_game[0]) {        /* m26: whole stages, in 3D */
             if (s_nstages < 0 && !busy) stage_list();
-            for (i = 0; i < s_nstages; i++) {          /* one entry a stage (Miggas), as the graffiti */
+            for (i = 0; i < s_nstages; i++) {          /* one entry a stage, as the graffiti */
                 char lb[128];
                 const char *tt = stage_title(s_stages[i].name, s_stages[i].custom);
                 int sel = 0;
@@ -2232,7 +2232,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
             else
                 snprintf(head, sizeof head, "%s (%d)", e0->secname, n);
             snprintf(hash, sizeof hash, "%d/%d/%s", s_tab, e0->cat, e0->secname);
-            /* m22: every section closed at first (Miggas) */
+            /* m22: every section closed at first */
             if (nk_tree_push_hashed(ctx, NK_TREE_TAB, head, getenv("MT_OPEN") ? NK_MAXIMIZED : NK_MINIMIZED,
                                     hash, (int)strlen(hash), 0)) {   /* (MT_OPEN: tests) */
                 int q;
@@ -2277,7 +2277,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
     /* its textures */
     if (nk_begin(ctx, s_cur.ntex || !s_snd.n ? "Textures" : "Sounds", nk_rect(LW_FILES, top, LW_TEX, (float)wh - top), NK_WINDOW_BORDER | NK_WINDOW_TITLE)) {
         nk_layout_row_dynamic(ctx, row - 6, 1);
-        /* m23: no Raw items checkbox (Miggas: not needed); the view stays for tests (MT_RAW) */
+        /* m23: no Raw items checkbox (not needed); the view stays for tests (MT_RAW) */
         for (i = 0; i < s_cur.ntex; i++) {
             const JTex *t = &s_cur.tex[i];
             int sel = i == s_sel_tex;
@@ -2474,7 +2474,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
                       t->levels == 1 ? "" : "s", t->alpha ? ", transparency" : "", t->swizzled ? ", swizzled" : "");
             nk_label_colored(ctx, s_cur_modded ? "Modded (original in mod_backups)" : "Original",
                              NK_TEXT_LEFT, s_cur_modded ? nk_rgb(240, 175, 30) : nk_rgb(150, 150, 160));
-            /* m25: the buttons in one row (Miggas; m5 had two), short names
+            /* m25: the buttons in one row (m5 had two), short names
              * when the panel is narrow (the 3D view beside it) */
             const int narrow = tex_w < 640;
             nk_layout_row_dynamic(ctx, row, s_cur_modded ? 5 : 4);
@@ -2492,7 +2492,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
             nk_label_colored(ctx, "Import: the exported PNG, or drop an image here.", NK_TEXT_LEFT,
                              nk_rgb(150, 150, 160));
             if (s_preview && sz > 32) {
-                /* m1d: its own shape (graffiti aren't all square, Miggas), at most 2x */
+                /* m1d: its own shape (graffiti aren't all square), at most 2x */
                 struct nk_image im = nk_image_ptr(s_preview);
                 float k = avail / (float)s_pw, kh = side / (float)s_ph;
                 if (kh < k) k = kh;
@@ -2572,7 +2572,7 @@ int main(int argc, char **argv)
     }
     load_settings();                            /* m29z: the volume too; the game folder when none yet */
     win = SDL_CreateWindow("JSRF Mod Tool " MODTOOL_VERSION, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                           1280, 800, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (shot ? 0 : SDL_WINDOW_MAXIMIZED));   /* m29u: maximized (Miggas) */
+                           1280, 800, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (shot ? 0 : SDL_WINDOW_MAXIMIZED));   /* m29u: maximized */
     if (!win) { fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError()); return 1; }
     ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!ren) ren = SDL_CreateRenderer(win, -1, 0);
@@ -2712,8 +2712,8 @@ int main(int argc, char **argv)
         SDL_RenderPresent(ren);
         if (!running) break;
         /* m5c: the screen's refresh paces the frames; a fixed 10 ms on top of
-         * it made every other refresh missed (about 30 fps, choppy painting,
-         * Miggas). Without vsync, about 60 frames a second. */
+         * it made every other refresh missed (about 30 fps, choppy painting).
+         * Without vsync, about 60 frames a second. */
         if (SDL_AtomicGet(&s_scan_busy)) SDL_Delay(30);
         else if (!vsync) {
             double ms = (double)(SDL_GetPerformanceCounter() - f0) * 1000.0 / (double)SDL_GetPerformanceFrequency();

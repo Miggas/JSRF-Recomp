@@ -37,7 +37,7 @@ int jst_surf_index(uint16_t flag);
 
 /* m26d: JST_T_SHADOW: see-through models with no texture coordinates (Direct3D
  * format 0x42: position and colour, white, texture id 0): not drawn as they
- * are in the game; the buildings' shadow volumes, stretched along the light: the game darkens what is inside them, the shapes themselves aren't seen (Miggas) */
+ * are in the game; the buildings' shadow volumes, stretched along the light: the game darkens what is inside them, the shapes themselves aren't seen */
 enum { JST_T_STAGE = 0, JST_T_SEE = 1, JST_T_PROP = 2, JST_T_SHADOW = 3, JST_T_GONE = 4 /* m28: a deleted prop's */ };
 
 /* m28: a prop as placed (stage editor, level 3): its placement in the .bin's

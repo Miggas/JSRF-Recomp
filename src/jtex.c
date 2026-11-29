@@ -213,8 +213,8 @@ int jf_parse(JFile *f, const char *path, uint8_t *buf, size_t size)
         f->kind = "graffiti (TGA)";
         add_raw(f, JT_TGA, f->buf[12] | f->buf[13] << 8, f->buf[14] | f->buf[15] << 8, 18u + f->buf[0], &cap);
     } else if (ends_with(path, ".prs") && f->size >= 1024 && !(f->size & 1023)) {
-        /* m1d: graffiti come in 128x128 and bigger, not all square
-         * (Miggas): the .prs is DXT3 (a byte a pixel) of its .grf's size,
+        /* m1d: graffiti come in 128x128 and bigger, not all square:
+         * the .prs is DXT3 (a byte a pixel) of its .grf's size,
          * the .grf (a TGA) saying it */
         int w = 0, h = 0;
         char g[1024];
@@ -493,7 +493,7 @@ int jt_encode(JFile *f, const JTex *t, const uint8_t *rgba)
 static void put32(uint8_t *b, uint32_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); b[2] = (uint8_t)(v >> 16); b[3] = (uint8_t)(v >> 24); }
 
 /* m17: how big a graffiti may be made: 4 times its original size, wide and
- * tall (Miggas: what the recomp shows best). The original is the game's
+ * tall (what the recomp shows best). The original is the game's
  * slot for its size, by the file name (grf_<size>_.., rpolice_<size>_..;
  * size 0 and 1 128x128, 2 384x256, 3 512x256, 4 1024x256), else the
  * biggest slot the texture's size is 1, 2 or 4 times of; a .JTX sheet is
@@ -533,7 +533,7 @@ int jt_raw_max(const JFile *f, int k, int *mw, int *mh)
 /* m16: a graffiti file (no header: .prs, .JTX; or a .grf's TGA) made
  * factor times wider and taller, its pixels left blank for jt_encode. The
  * game may not read it: graffiti files don't say their size (the .grf's TGA
- * header aside), so this is an experiment (Idea by Miggas). 0 done */
+ * header aside), so this is an experiment. 0 done */
 int jt_grow_raw(JFile *f, int k, int factor)
 {
     if (k < 0 || k >= f->ntex || factor < 2) return -1;

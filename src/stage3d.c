@@ -362,7 +362,7 @@ static void emit(const CV *in, const Mip *mip, uint8_t r, uint8_t g, uint8_t b, 
      * (four times its size). Before, only the near plane: a triangle close
      * by reached screen coordinates past 1e5 and was dropped whole, so
      * surfaces flickered out up close (and the ground showed the sky), and a
-     * shadow volume's face dropped that way left its count off (Miggas) */
+     * shadow volume's face dropped that way left its count off */
     CV poly[2][12];
     int n = 3, i, k, level = 0, pl, cur = 0;
     float gx = s_cx * 4.0f / s_focal, gy = s_cy * 4.0f / s_focal;
@@ -740,7 +740,7 @@ static uint32_t rail_flags(int r);
 /* m29k: a rail type's colour: as the list in the panel has them */
 static const uint8_t s_tcol[12][3] = { {255,196,30}, {255,90,90}, {80,170,255}, {200,110,255}, {255,140,200}, {120,255,240},
                                        {255,255,140}, {170,120,60}, {255,150,60}, {150,150,255}, {200,200,200}, {120,200,90} };
-/* m29k: what a type is known to be (Miggas, in the game: type 0 grinds give 10 points, type 1 500) */
+/* m29k: what a type is known to be (in the game: type 0 grinds give 10 points, type 1 500) */
 static const char *type_note(uint32_t v)
 {
     /* m29u: bit 0 checked in game; the others guessed from the rails' shapes (Stg00, 10, 11, 30): 0x10000 mostly
@@ -1357,7 +1357,7 @@ static int cm_view_grow(int ncm_before)
 /* m29b: what lies inside the picked pieces together goes with them: a
  * collision model or rail (as read) inside their boxes taken together, not
  * yet with one of them, is given to the first one, when none of them has
- * moved yet (Miggas: a platform's ramp kept its collision and its rails
+ * moved yet (a platform's ramp kept its collision and its rails
  * where they were; each was bigger than any one of the platform's pieces) */
 static void pset_claim(void)
 {
@@ -1399,7 +1399,7 @@ static void pset_claim(void)
         }
     }
     /* m29i: then triangle by triangle. Most of the map's collision models span several pieces
-     * (a flight of stairs: its steps, its sides; Miggas: stairs left most of their collision
+     * (a flight of stairs: its steps, its sides: stairs left most of their collision
      * behind), so a model's triangles lying in the picked pieces (the smallest piece round each
      * is one of them, or none is and it's inside their joint box) go with them, split off into a
      * model of their own when the rest stays */
@@ -1460,7 +1460,7 @@ static void pset_claim(void)
                 if (v > rhi[q]) rhi[q] = v;
             }
         /* m29e: a rail only within one of the pieces' own boxes (not anywhere in their joint box:
-         * Miggas: rails beside a moved platform went with it, away from their bars) */
+         * rails beside a moved platform went with it, away from their bars) */
         {
             int j2, in = 0;
             for (j2 = 0; j2 < G.npset && !in; j2++) {
@@ -2105,7 +2105,7 @@ rails:
         }
         /* m29b: the 1024 slots are a grid of 128-unit squares (x, z; wrapping every 32): a rail is
          * listed in every square its box (a unit wider) covers, which is how the game finds what to
-         * grind (Miggas: moved rails couldn't be ground). The slots are made again: as read, less the
+         * grind (moved rails couldn't be ground). The slots are made again: as read, less the
          * rails that changed, plus those (not removed) in the squares where they are now */
         {
             int *chg = (int *)calloc((size_t)G.ed.nrail + 1, sizeof(int));   /* 1 changed, 2 removed */
@@ -2138,7 +2138,7 @@ rails:
                     if (!n) { G.ed.slot[sl] = -1; continue; }
                     /* m29f: every slot its own list, never shared with another slot's, as in the game's
                      * files: the game turns the offsets in a list into addresses where they lie when it
-                     * loads, so a shared list was turned twice and its rails lost (Miggas: grinds that
+                     * loads, so a shared list was turned twice and its rails lost (grinds that
                      * only started from one end, or stopped midway, after any change) */
                     j = nlists;
                     {
@@ -2311,7 +2311,7 @@ rails:
                 }
             }
             /* into the last models' .dat: its earlier version out, this one after the file's last model,
-             * before its textures (m29h: Miggas: copies saved after the textures never showed in the
+             * before its textures (m29h: copies saved after the textures never showed in the
              * game, which reads a file's models up to the first block that isn't one) */
             {
                 uint8_t *tb = buf[G.lastdat];
@@ -2785,7 +2785,7 @@ static void shortcuts_window(struct nk_context *ctx, float x, float y, float hgt
 }
 
 /* m29w: the shortcuts window lies over the view: where the mouse is on it (or
- * a press began on it), the view takes no clicks, drags or wheel (Miggas:
+ * a press began on it), the view takes no clicks, drags or wheel (
  * scrolling the list zoomed the view, dragging in it turned the camera) */
 static int over_help(struct nk_context *ctx, struct nk_vec2 p)
 {
@@ -2804,7 +2804,7 @@ int s3d_draw(struct nk_context *ctx, SDL_Renderer *ren, float x, float y, float 
     int back = 0, k;
     char t[256];
     if (!G.open) return 1;
-    /* m29t: the panel tidied (Miggas: too many things, unclear buttons): a top bar, the tools, what's
+    /* m29t: the panel tidied (too many things, unclear buttons): a top bar, the tools, what's
      * picked, undo and save, then folding sections (View, Traffic & missions, Camera, Files); the how-to
      * lines went to a shortcuts window (F1) */
     if (nk_begin(ctx, "Stage", nk_rect(x, y, cw, h), NK_WINDOW_BORDER)) {

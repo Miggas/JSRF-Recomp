@@ -318,7 +318,7 @@ void v3d_panel(struct nk_context *ctx, SDL_Renderer *ren, uint32_t texid, const 
         return;
     }
     for (i = 0; i < V.ms.n; i++) n += wears(&V.ms.m[i], texid);
-    if (V.for_tex != texid || V.cur < 0 || V.cur >= V.ms.n) {   /* m10b: the first model wearing it (Miggas) */
+    if (V.for_tex != texid || V.cur < 0 || V.cur >= V.ms.n) {   /* m10b: the first model wearing it */
         int best = -1;
         for (i = 0; i < V.ms.n && best < 0; i++)
             if (wears(&V.ms.m[i], texid)) best = i;
@@ -361,7 +361,7 @@ void v3d_panel(struct nk_context *ctx, SDL_Renderer *ren, uint32_t texid, const 
         nk_checkbox_label(ctx, "All", &all);
         V.all = all;
         all = (nk_bool)V.wire;
-        nk_checkbox_label(ctx, "Wires", &all);       /* m5b, Miggas's idea */
+        nk_checkbox_label(ctx, "Wires", &all);       /* m5b, the idea */
         if ((int)all != V.wire) { V.wire = all; V.need = 1; }
     }
     if (nk_button_label(ctx, "Reset")) V.cam_set = 0;
