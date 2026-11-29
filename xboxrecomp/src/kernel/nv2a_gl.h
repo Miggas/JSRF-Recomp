@@ -84,6 +84,8 @@ typedef struct {
     float        ws_cut;         /* v217c: on a row-filled menu, k: kept off the columns the
                                     sides are filled from (< 0: not drawn at all) */
     uint32_t     sun;            /* v315d: the game's sun: stage 0 shows our sun's picture */
+    float        sun_z, sun_w;   /* v315e: ...and its depth: the title's z, and w (the depth
+                                    buffer's far band, RECOMP_GL_WDEPTH), it's put at */
 } NvGlState;
 
 /* One vertex as the GL backend's shader reads it. */

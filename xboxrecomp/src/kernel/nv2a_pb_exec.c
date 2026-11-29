@@ -3813,8 +3813,10 @@ static void drawlog_ff(void);   /* v313q */
  * the farthest corner of the frame's first few stage draws (the sun was
  * seen to fit it), and the sun goes to 0.9 of the sky's distance (the
  * stages' geometry ends near 2100). RECOMP_SUN_AT=<units> sets that distance.
- * The depth is set by the fragment shader (title depth units), so the bias
- * is exact whatever the depth buffer's format.
+ * The depth is written by the fragment shader: v315d moved the title's z
+ * (a bias), but by default (RECOMP_GL_WDEPTH) depth past w 128 comes from w,
+ * not z, so nothing changed; v315e gives the shader both, the title's z and
+ * the w it's put at, for whichever the depth buffer keeps.
  *
  * RECOMP_SUN_DEBUG=1: its middle is noted for jsrf_sun.c's marks. */
 static float s_sky_w;            /* the sky's farthest corner seen since the last sun */
@@ -3895,10 +3897,9 @@ static void sun_adjust(int kind, NvGlState *st)
         if (b > 0.0 && zt > z0 && zt < st->zmax) {
             static unsigned next;
             st->zdirect_off = 0;
-            st->poly_offset = 1;
-            st->poly_factor = 0.0f;
-            st->poly_units = (float)(zt - z0);
             st->sun = 1;
+            st->sun_z = (float)zt;   /* v315e: the fragment shader writes these (title z, or */
+            st->sun_w = (float)wt;   /* the depth buffer's far band from w, RECOMP_GL_WDEPTH) */
             if (dbg && (int)(GetTickCount() - next) >= 0) {
                 next = GetTickCount() + 2000;
                 fprintf(stderr, "[SUN] the sun moved back: w %.2f z %.0f -> w %.0f z %.0f (sky at w %.0f; the stage's"

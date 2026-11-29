@@ -938,7 +938,9 @@ static const char *FS =
 "#endif\n"
 "  if (u_zdirect != 0 && v_behind <= 0.0) {\n"
 "    float z = v_z;\n"
-"    if (u_poff.x != 0.0)\n"
+"    if (u_poff.x > 1.5)\n"      /* v315e: the sun, put at the title's z u_poff.y */
+"      z = u_poff.y;\n"
+"    else if (u_poff.x != 0.0)\n"
 "      z += u_poff.y * max(abs(dFdx(v_z)), abs(dFdy(v_z))) + u_poff.z;\n"
 "    /* v100: only while it agrees with the true depth here. On a triangle\n"
 "     * GL clipped, the flags and screen z interpolated on screen can come\n"
@@ -990,6 +992,8 @@ static const char *FS =
 "     * graffiti button's icon drawn at its body's z); 1 - d over the range */\n"
 "    if (u_bgfar == 2)\n"
 "      gl_FragDepth = clamp((u_zfr - v_zr) * u_zs2, 0.0, 1.0);\n"
+"    else if (u_zdirect != 0 && u_poff.x > 1.5)\n"   /* v315e: the sun, put at w u_poff.z */
+"      gl_FragDepth = 0.5 * WDEPTH_NEAR / u_poff.z;\n"
 "    else\n"
 "    gl_FragDepth = (v_flat > 0.5 || ww < WDEPTH_NEAR) ? 1.0 - 0.5 * clamp(zl, 0.0, 1.0)\n"
 "                                                    : 0.5 * WDEPTH_NEAR / ww;\n"
@@ -4718,6 +4722,9 @@ static void apply_state(const NvGlState *st, const GlSurf *s)
         }
         use = direct && !st->zdirect_off;
         po[0] = st->poly_offset ? 1.0f : 0.0f; po[1] = st->poly_factor; po[2] = st->poly_units;
+        if (st->sun) {                  /* v315e: the sun's depth, put back (sun_adjust) */
+            po[0] = 2.0f; po[1] = st->sun_z; po[2] = st->sun_w;
+        }
         if (all || use != P->ap_zdirect) {
             rb_u1i(u_zdirect, use);
             P->ap_zdirect = use;
