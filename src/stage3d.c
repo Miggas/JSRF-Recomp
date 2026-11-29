@@ -2758,6 +2758,13 @@ static void shortcuts_window(struct nk_context *ctx, float x, float y, float hgt
         { "F1", "This list" },
     };
     size_t i;
+    /* m29w: on top while the mouse is on it, so its list takes the wheel */
+    {
+        struct nk_window *win = nk_window_find(ctx, "Keyboard shortcuts");
+        if (win && NK_INBOX(ctx->input.mouse.pos.x, ctx->input.mouse.pos.y,
+                            win->bounds.x, win->bounds.y, win->bounds.w, win->bounds.h))
+            nk_window_set_focus(ctx, "Keyboard shortcuts");
+    }
     if (nk_begin(ctx, "Keyboard shortcuts", nk_rect(x, y, 520, hgt < 300 ? 300 : hgt),
                  NK_WINDOW_BORDER | NK_WINDOW_TITLE | NK_WINDOW_MOVABLE | NK_WINDOW_CLOSABLE)) {
         for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
@@ -2775,6 +2782,19 @@ static void shortcuts_window(struct nk_context *ctx, float x, float y, float hgt
         }
     } else G.help = 0;                            /* closed with its x */
     nk_end(ctx);
+}
+
+/* m29w: the shortcuts window lies over the view: where the mouse is on it (or
+ * a press began on it), the view takes no clicks, drags or wheel (Miggas:
+ * scrolling the list zoomed the view, dragging in it turned the camera) */
+static int over_help(struct nk_context *ctx, struct nk_vec2 p)
+{
+    struct nk_window *win;
+    if (!G.help || !(win = nk_window_find(ctx, "Keyboard shortcuts")))
+        return 0;
+    if (win->flags & (NK_WINDOW_HIDDEN | NK_WINDOW_CLOSED))
+        return 0;
+    return NK_INBOX(p.x, p.y, win->bounds.x, win->bounds.y, win->bounds.w, win->bounds.h);
 }
 
 int s3d_draw(struct nk_context *ctx, SDL_Renderer *ren, float x, float y, float w, float h, float row,
@@ -3051,6 +3071,10 @@ int s3d_draw(struct nk_context *ctx, SDL_Renderer *ren, float x, float y, float 
         nk_layout_row_dynamic(ctx, h - row - 30, 1);
         if (nk_widget(&b, ctx) != NK_WIDGET_INVALID) {
             int bw = (int)b.w, bh = (int)b.h, hover = nk_input_is_mouse_hovering_rect(in, b), moved = 0, scale;
+            int lfree = !over_help(ctx, in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos),    /* m29w */
+                rfree = !over_help(ctx, in->mouse.buttons[NK_BUTTON_RIGHT].clicked_pos);
+            if (over_help(ctx, in->mouse.pos))
+                hover = 0;
             uint64_t now = SDL_GetTicks64();
             float dt = G.last_t ? (float)(now - G.last_t) / 1000.0f : 0;
             float f[3], r[3], u[3];
@@ -3072,14 +3096,14 @@ int s3d_draw(struct nk_context *ctx, SDL_Renderer *ren, float x, float y, float 
                 G.need = 1;
             }
             basis(f, r, u);
-            if (!G.grab && nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, b, nk_true) && (in->mouse.delta.x || in->mouse.delta.y)) {
+            if (!G.grab && lfree && nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, b, nk_true) && (in->mouse.delta.x || in->mouse.delta.y)) {
                 G.yaw += in->mouse.delta.x * 0.005f;
                 G.pitch -= in->mouse.delta.y * 0.005f;
                 if (G.pitch > 1.56f) G.pitch = 1.56f;
                 if (G.pitch < -1.56f) G.pitch = -1.56f;
                 moved = 1;
             }
-            if (nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_RIGHT, b, nk_true) && (in->mouse.delta.x || in->mouse.delta.y)) {
+            if (rfree && nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_RIGHT, b, nk_true) && (in->mouse.delta.x || in->mouse.delta.y)) {
                 float k2 = G.speed * 0.004f;
                 for (k = 0; k < 3; k++) G.pos[k] += -in->mouse.delta.x * k2 * r[k] + in->mouse.delta.y * k2 * u[k];
                 moved = 1;

@@ -59,7 +59,7 @@
 #include <sys/stat.h>
 #include "util.h"
 
-#define MODTOOL_VERSION "m29v"
+#define MODTOOL_VERSION "m29w"
 
 /* ---- the files ---- */
 
