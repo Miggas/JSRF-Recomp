@@ -3822,6 +3822,7 @@ static void drawlog_ff(void);   /* v313q */
 static float s_sky_w;            /* the sky's farthest corner seen since the last sun */
 static float s_fit_w, s_fit_z;   /* the stage's farthest corner among the frame's first draws */
 static int s_fit_n;
+static double s_last_a, s_last_b, s_last_wt;   /* v315f: the last frame's depth numbers */
 
 static void sun_adjust(int kind, NvGlState *st)
 {
@@ -3885,8 +3886,45 @@ static void sun_adjust(int kind, NvGlState *st)
      * v315f: it faces the eye, not the screen, so off the middle its corners'
      * w differ (by up to half at the screen's corners): not to 1% (v315c,
      * where the game's glow then showed at the edges) */
-    if (!(w0 > 0.0f) || w1 > w0 * 1.6f || x1 - x0 < 500.0f)
-        return;
+    {   /* v315g: and the sun's textures once seen: the sprite is drawn even
+         * when the sun is far off the screen (its big quad still reaching into
+         * a corner), at angles where its corners are behind the eye */
+        static uint32_t tex[8];
+        static int ntex;
+        uint32_t to = s_gpu.texs[0].offset;
+        int k, known = 0, geo = w0 > 0.0f && w1 <= w0 * 1.6f && x1 - x0 >= 500.0f;
+        for (k = 0; k < ntex; k++)
+            if (tex[k] == to) known = 1;
+        if (geo && !known) {
+            tex[ntex < 8 ? ntex++ : 7] = to;
+            if (dbg) fprintf(stderr, "[SUN] the sun's texture %08X\n", to);
+        }
+        if (!geo && !known)
+            return;
+        if (!geo) {             /* off the screen: only the picture swapped (ours is
+                                 * clear but for its middle), depth from the last frame */
+            static unsigned nx;
+            if (dbg && (int)(GetTickCount() - nx) >= 0) {
+                nx = GetTickCount() + 2000;
+                fprintf(stderr, "[SUN] the sun's sprite off the screen (w %.2f..%.2f, %.0f..%.0f x %.0f..%.0f):"
+                        " our picture\n", (double)w0, (double)w1, (double)x0, (double)x1, (double)y0, (double)y1);
+            }
+            if (on) {
+                st->sun = 1;
+                st->zdirect_off = 0;
+                st->sun_w = 3000.0f;
+                st->sun_z = st->zmax * 0.9998f;
+                if (s_last_b > 0.0) {
+                    st->sun_w = (float)s_last_wt;
+                    st->sun_z = (float)(s_last_a - s_last_b / s_last_wt);
+                }
+            }
+            s_sky_w = 0.0f;
+            s_fit_w = 0.0f;
+            s_fit_n = 0;
+            return;
+        }
+    }
     if (dbg) {
         g_xbox_sunspot[0] = (x0 + x1) * 0.5f;
         g_xbox_sunspot[1] = (y0 + y1) * 0.5f;
@@ -3897,15 +3935,14 @@ static void sun_adjust(int kind, NvGlState *st)
     if (on) {
         /* v315f: the last frame's numbers when this one's are missing (no sky
          * or stage draw seen before it), so the game's glow never shows */
-        static double last_a, last_b, last_wt;
         double ws = (w0 + w1) * 0.5, wf = s_fit_w, b = 0.0, wt = 0.0, a = 0.0, zt = 0.0;
         if (s_fit_w > w0 * 4.0f && (s_sky_w > s_fit_w || at > 0.0f)) {
             b = (s_fit_z - z0) / (1.0 / ws - 1.0 / wf);
             wt = at > 0.0f ? at : 0.9 * s_sky_w;
             a = z0 + b / ws;
-            if (b > 0.0) { last_a = a; last_b = b; last_wt = wt; }
-        } else if (last_b > 0.0) {
-            a = last_a; b = last_b; wt = last_wt;
+            if (b > 0.0) { s_last_a = a; s_last_b = b; s_last_wt = wt; }
+        } else if (s_last_b > 0.0) {
+            a = s_last_a; b = s_last_b; wt = s_last_wt;
         }
         zt = b > 0.0 ? a - b / wt : 0.0;
         if (b > 0.0 && zt > z0 && zt < st->zmax) {
@@ -3920,6 +3957,11 @@ static void sun_adjust(int kind, NvGlState *st)
                         " corner w %.0f z %.0f; z = %.0f - %.0f / w)\n",
                         ws, (double)z0, wt, zt, (double)s_sky_w, wf, (double)s_fit_z, a, b);
             }
+        } else {                /* v315g: no numbers yet: still our picture, far back */
+            st->zdirect_off = 0;
+            st->sun = 1;
+            st->sun_w = 3000.0f;
+            st->sun_z = st->zmax * 0.9998f;
         }
     }
     s_sky_w = 0.0f;
