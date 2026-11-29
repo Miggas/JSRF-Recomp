@@ -59,7 +59,7 @@
 #include <sys/stat.h>
 #include "util.h"
 
-#define MODTOOL_VERSION "m29x"
+#define MODTOOL_VERSION "m29y"
 
 /* ---- the files ---- */
 
@@ -230,6 +230,10 @@ static int s_sel_snd = -1;
 static int16_t *s_snd_pcm;
 static int s_snd_frames;
 static SDL_AudioDeviceID s_audio;
+/* m29y: the Loop box. While it loops, the queue is [from, loop end) then copies of the loop:
+   s_q_end is where the first part ends, s_q_loops how many copies were queued after it */
+static int s_loop_on, s_q_looping, s_q_end, s_q_ls, s_q_le;
+static long long s_q_loops;
 static char s_filter[64];
 static int s_nstages = -1;             /* m26: the stages found (-1: look again) */
 
@@ -1379,9 +1383,14 @@ static void play_sound_from(int from)
     s = &s_snd.s[s_sel_snd];
     if (from < 0) from = 0;
     if (from >= s_snd_frames) from = s_snd_frames - 1;
+    s_q_ls = s->loop_start;
+    s_q_le = s->loop_end < s_snd_frames ? s->loop_end : s_snd_frames;
+    s_q_looping = s_loop_on && s->loop && s_q_le > s_q_ls && s_q_ls >= 0 && from < s_q_le;
+    s_q_end = s_q_looping ? s_q_le : s_snd_frames;
+    s_q_loops = 0;
     if (s_audio) {   /* already open: swap what's queued, no gap from reopening the device */
         SDL_ClearQueuedAudio(s_audio);
-        SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)from * s->ch, (Uint32)(s_snd_frames - from) * (Uint32)s->ch * 2);
+        SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)from * s->ch, (Uint32)(s_q_end - from) * (Uint32)s->ch * 2);
         SDL_PauseAudioDevice(s_audio, 0);
         return;
     }
@@ -1396,8 +1405,36 @@ static void play_sound_from(int from)
     want.samples = 1024;
     s_audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);   /* SDL converts to what the device takes */
     if (!s_audio) { snprintf(s_msg, sizeof s_msg, "No sound output: %s", SDL_GetError()); return; }
-    SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)from * s->ch, (Uint32)(s_snd_frames - from) * (Uint32)s->ch * 2);
+    SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)from * s->ch, (Uint32)(s_q_end - from) * (Uint32)s->ch * 2);
     SDL_PauseAudioDevice(s_audio, 0);
+}
+
+/* m29y: called every frame: keeps half a second of the loop queued */
+static void pump_sound(void)
+{
+    const JSnd *s;
+    Uint32 left, len;
+    if (!s_audio || !s_q_looping || s_sel_snd < 0 || !s_snd_pcm) return;
+    s = &s_snd.s[s_sel_snd];
+    len = (Uint32)(s_q_le - s_q_ls);
+    left = SDL_GetQueuedAudioSize(s_audio) / (2u * (Uint32)s->ch);
+    while (left < (Uint32)s->rate / 2) {
+        SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)s_q_ls * s->ch, len * (Uint32)s->ch * 2);
+        s_q_loops++;
+        left += len;
+    }
+}
+
+/* m29y: the frame playing now, given what's still queued */
+static int sound_pos(void)
+{
+    const JSnd *s = &s_snd.s[s_sel_snd];
+    long long left = SDL_GetQueuedAudioSize(s_audio) / (2u * (Uint32)s->ch), len, r;
+    if (!s_q_looping) return s_q_end - (int)left;
+    len = s_q_le - s_q_ls;
+    if (left > s_q_loops * len) return s_q_end - (int)(left - s_q_loops * len);
+    r = left % len;
+    return r ? s_q_le - (int)r : s_q_ls;
 }
 
 static void play_sound(void) { stop_sound(); play_sound_from(0); }
@@ -2264,9 +2301,17 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
                           sn->ch == 1 ? "mono" : sn->ch == 2 ? "stereo" : "multichannel", js_fmt_name(sn->fmt));
             else
                 nk_labelf(ctx, NK_TEXT_LEFT, "%s (format 0x%X): can't be played or replaced", js_fmt_name(sn->fmt), sn->fmt);
-            if (sn->loop && sn->loop_end > sn->loop_start)   /* m14 */
+            if (sn->loop && sn->loop_end > sn->loop_start) {   /* m14 */
                 nk_labelf(ctx, NK_TEXT_LEFT, "Loops %.2f s to %.2f s (green); a new one loops whole",
                           (double)sn->loop_start / sn->rate, (double)sn->loop_end / sn->rate);
+                {   /* m29y: play it looping, as the game does */
+                    nk_bool lp = s_loop_on ? nk_true : nk_false;
+                    if (nk_checkbox_label(ctx, "Loop when playing", &lp)) {
+                        s_loop_on = lp ? 1 : 0;
+                        if (playing) play_sound_from(sound_pos());   /* carry on from here, looping or not */
+                    }
+                }
+            }
             else if (sn->fmt == JS_ADX) nk_label(ctx, "Plays once (no loop in the file)", NK_TEXT_LEFT);
             nk_label_colored(ctx, s_cur_modded ? "Modded (original in mod_backups)" : "Original",
                              NK_TEXT_LEFT, s_cur_modded ? nk_rgb(240, 175, 30) : nk_rgb(150, 150, 160));
@@ -2352,8 +2397,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
                     }
                 }
                 if (playing && s_snd_frames > 0) {
-                    Uint32 left = SDL_GetQueuedAudioSize(s_audio) / (2u * (Uint32)ch);
-                    float px = wb.x + wb.w * (float)(s_snd_frames - (int)left) / (float)s_snd_frames;
+                    float px = wb.x + wb.w * (float)sound_pos() / (float)s_snd_frames;
                     nk_stroke_line(cv, px, wb.y, px, wb.y + wb.h, 2, nk_rgb(255, 255, 255));
                 }
             }
@@ -2514,6 +2558,7 @@ int main(int argc, char **argv)
         SDL_Event e;
         int ww, wh;
         Uint64 f0 = SDL_GetPerformanceCounter();
+        pump_sound();
         nk_input_begin(ctx);
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
