@@ -98,6 +98,24 @@ static void qd_rect(float x0, float y0, float x1, float y1, float r, float g, fl
     qd_quad(xy, r, g, b, a);
 }
 
+/* v316: a filled polygon (sides < 3: a circle) about cx, cy, in 640 x 480 units */
+static void qd_poly(float cx, float cy, float rad, int sides, float rot, float r, float g, float b, float a)
+{
+    int i, n = sides >= 3 ? sides : 32;
+    float px = QX(cx + rad * cosf(rot)), py = QY(cy + rad * sinf(rot));
+    for (i = 1; i <= n; i++) {
+        float an = rot + 6.2831853f * (float)i / (float)n;
+        float nx = QX(cx + rad * cosf(an)), ny = QY(cy + rad * sinf(an));
+        QdVert t[3] = {
+            { QX(cx), QY(cy), -1, 0, r, g, b, a }, { px, py, -1, 0, r, g, b, a }, { nx, ny, -1, 0, r, g, b, a },
+        };
+        if (s_qd_n + 3 > QD_MAX) return;
+        memcpy(&s_qd_v[s_qd_n], t, sizeof t);
+        s_qd_n += 3;
+        px = nx; py = ny;
+    }
+}
+
 /* a box with its corners cut by c (the game's boxes have small bevels) */
 static void qd_box(float x0, float y0, float x1, float y1, float c,
                    float r, float g, float b, float a)
@@ -252,8 +270,21 @@ static void present_overlay_f(int cw, int ch, int flip)
 {
     int quit = xbox_QuitDialogOpen(), menu = xbox_ListMenuOpen();
     int marks = g_xbox_nmarks > 0 && (unsigned)(GetTickCount() - g_xbox_marks_tick) < 300u;   /* v315b */
+    /* v316: the lens flare: while our sun was drawn lately (it isn't when
+     * the sun is off the screen or the game shows no sky), its seen share
+     * eased in and out */
+    static float flare_vis;
+    int flare = 0;
+    if (lensflare_on()) {
+        int fresh = (unsigned)(GetTickCount() - g_xbox_sunspot_tick) < 150u
+                 && (unsigned)(GetTickCount() - g_xbox_sun_vis_tick) < 500u;
+        float want = fresh ? g_xbox_sun_vis : 0.0f;
+        flare_vis += (want - flare_vis) * 0.2f;
+        if (flare_vis < 0.003f && want == 0.0f) flare_vis = 0.0f;
+        flare = flare_vis > 0.0f && fresh && !xbox_QuitDialogOpen() && !xbox_ListMenuOpen();
+    }
     if (!quit) s_qd_last_sel = -1;
-    if ((!quit && !menu && !marks && !g_gl_build_msg[0] && !g_xbox_note[0] && !g_xbox_timer[0] && !g_xbox_legend[0][0])
+    if ((!quit && !menu && !marks && !flare && !g_gl_build_msg[0] && !g_xbox_note[0] && !g_xbox_timer[0] && !g_xbox_legend[0][0])
             || cw <= 0 || ch <= 0) return;
     if (!s_qd_state) {
         s_qd_state = qd_setup() ? 1 : -1;
@@ -277,6 +308,47 @@ static void present_overlay_f(int cw, int ch, int flip)
         if (sel != s_qd_last_sel) { s_qd_last_sel = sel; t0 = now; }   /* a new pick starts red */
         float t = (float)((now - t0) % 1000) / 1000.0f;
         s_qd_n = 0;
+        if (flare) {
+            /* v316: a subtle lens flare: a few faint ghosts on the line from
+             * the sun through the middle of the picture, each two stacked
+             * shapes (a softer rim); fainter as the sun is hidden or nears
+             * the picture's edge. RECOMP_LENS_FLARE_STRENGTH scales it. */
+            extern double nv2a_pb_ws_k(void);
+            static const struct { float t, r; int sides; float c[3], a; } fl[] = {
+                { 0.40f,  9.0f, 0, { 1.00f, 0.85f, 0.50f }, 0.20f },
+                { 0.62f, 20.0f, 6, { 0.60f, 0.90f, 0.70f }, 0.12f },
+                { 0.80f,  5.0f, 0, { 1.00f, 0.90f, 0.60f }, 0.24f },
+                { 1.10f, 14.0f, 0, { 0.70f, 0.80f, 1.00f }, 0.10f },
+                { 1.35f, 30.0f, 6, { 0.80f, 0.70f, 1.00f }, 0.09f },
+                { 1.60f,  8.0f, 0, { 1.00f, 0.70f, 0.40f }, 0.18f },
+                { 1.90f, 48.0f, 0, { 0.60f, 0.80f, 1.00f }, 0.07f },
+            };
+            static float strength = -1.0f;
+            double k = nv2a_pb_ws_k();
+            float sx, sy, hw, e, in;
+            int i;
+            if (strength < 0.0f) {
+                const char *v = getenv("RECOMP_LENS_FLARE_STRENGTH");
+                strength = v ? (float)atof(v) : 1.0f;
+                if (strength < 0.0f) strength = 0.0f;
+            }
+            if (!(k > 0.2 && k <= 1.0)) k = 1.0;
+            sx = (float)(320.0 + ((double)g_xbox_sunspot[0] - 320.0) / k);
+            sy = g_xbox_sunspot[1];
+            hw = 320.0f + s_qx / s_qs;      /* half the window's width, in units */
+            e = fabsf(sx - 320.0f) / hw;
+            if (fabsf(sy - 240.0f) / 240.0f > e) e = fabsf(sy - 240.0f) / 240.0f;
+            e = 1.0f - (e - 0.7f) / 0.5f;   /* full inside 0.7 of the way out, none past 1.2 */
+            if (e > 1.0f) e = 1.0f;
+            in = strength * flare_vis * (e > 0.0f ? e : 0.0f);
+            if (in > 0.003f)
+                for (i = 0; i < (int)(sizeof fl / sizeof fl[0]); i++) {
+                    float x = sx + (320.0f - sx) * fl[i].t, y = sy + (240.0f - sy) * fl[i].t, a = fl[i].a * in;
+                    if (a > 1.0f) a = 1.0f;
+                    qd_poly(x, y, fl[i].r, fl[i].sides, 0.26f, fl[i].c[0], fl[i].c[1], fl[i].c[2], a * 0.5f);
+                    qd_poly(x, y, fl[i].r * 0.8f, fl[i].sides, 0.26f, fl[i].c[0], fl[i].c[1], fl[i].c[2], a * 0.5f);
+                }
+        }
         if (marks && !menu && !quit) {
             /* v315b: the sun diagnostic: a cross in a square at each mark,
              * its name beside it; the stage's line at the top right */

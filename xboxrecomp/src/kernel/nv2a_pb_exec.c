@@ -3925,7 +3925,7 @@ static void sun_adjust(int kind, NvGlState *st)
             return;
         }
     }
-    if (dbg) {
+    if (dbg || on) {            /* v316: the lens flare reads it too */
         g_xbox_sunspot[0] = (x0 + x1) * 0.5f;
         g_xbox_sunspot[1] = (y0 + y1) * 0.5f;
         g_xbox_sunspot[2] = x1 - x0;

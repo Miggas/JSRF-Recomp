@@ -72,6 +72,7 @@ static int s_vis_all = -1, s_vis_log = -1;
 static int s_see_on;
 static void see_clear(uint32_t surf, uint32_t param);
 static void see_flush(int why);                     /* v313v */
+static int lensflare_on(void);                       /* v316 */
 
 /* Uniform locations, per program (v78: one program per vertex-shader kind).
  * The u_* names below are the current program's. */
@@ -5206,6 +5207,7 @@ void nv2a_gl_unmap_vertices(void)
 }
 
 static void see_before(const NvGlState *st);
+static void sun_queries(const NvGlState *st, const GlSurf *s, GLsizei n, const void *at, GLint base);   /* v316 */
 void nv2a_gl_draw_mapped(const NvGlState *st, const uint32_t *idx, uint32_t n_idx)
 {
     see_before(st);                            /* v313v */
@@ -5236,6 +5238,7 @@ void nv2a_gl_draw_mapped(const NvGlState *st, const uint32_t *idx, uint32_t n_id
         memcpy(s_ri.map + ioff, idx, ib);
         rb_draw_elements(GL_TRIANGLES, (GLsizei)n_idx, GL_UNSIGNED_INT,
                                  (void *)(uintptr_t)ioff, base);
+        sun_queries(st, s, (GLsizei)n_idx, (void *)(uintptr_t)ioff, base);   /* v316 */
         tq_end(tq); fx_end(fx);
         goto drawn;
     }
@@ -5261,6 +5264,7 @@ void nv2a_gl_draw_mapped(const NvGlState *st, const uint32_t *idx, uint32_t n_id
         int tq = tq_begin(), fx = fx_begin(st, n_idx / 3);
         rb_draw_elements(GL_TRIANGLES, (GLsizei)n_idx, GL_UNSIGNED_INT,
                                  (void *)(uintptr_t)s_ib_off, base);
+        sun_queries(st, s, (GLsizei)n_idx, (void *)(uintptr_t)s_ib_off, base);   /* v316 */
         tq_end(tq); fx_end(fx);
     }
     s_ib_off += ib;
@@ -6214,6 +6218,63 @@ static void see_before(const NvGlState *st)
         see_flush(3);
 }
 
+/* v316: how much of our sun's disc is seen, for the lens flare. After the
+ * sun's draw, twice more with nothing written: only the disc (the alpha test
+ * above 0.75: the glow is below), first with the depth test (what's seen),
+ * then without (what would be); the two counts read four sun draws later. */
+static int lensflare_on(void)
+{
+    static int v = -1;
+    if (v < 0) {
+        const char *e = getenv("RECOMP_LENS_FLARE");
+        v = !(e && e[0] == '0');
+        fprintf(stderr, "[SUN] lens flare %s (RECOMP_LENS_FLARE=0 for off)\n", v ? "on" : "off");
+    }
+    return v;
+}
+
+static void sun_queries(const NvGlState *st, const GlSurf *s, GLsizei n, const void *at, GLint base)
+{
+    enum { SQ = 8 };
+    static uint32_t qa[SQ], qb[SQ];
+    static int init, used[SQ];
+    static unsigned cnt;
+    NvGlState q;
+    int i = (int)(cnt % SQ), j = (int)((cnt + SQ - 4) % SQ);
+    if (!st->sun || !lensflare_on())
+        return;
+    if (!init) {
+        rb_query_new(SQ, qa);
+        rb_query_new(SQ, qb);
+        init = 1;
+    }
+    if (used[j]) {
+        uint32_t a = 0, b = 0;
+        rb_query_result(qa[j], &a);
+        rb_query_result(qb[j], &b);
+        used[j] = 0;
+        g_xbox_sun_vis = b ? (a >= b ? 1.0f : (float)a / (float)b) : 0.0f;
+        g_xbox_sun_vis_tick = GetTickCount();
+    }
+    q = *st;
+    q.color_mask = 0;
+    q.alpha_test = 1;
+    q.alpha_func = 0x204;               /* greater */
+    q.alpha_ref = 0xC0;
+    apply_state(&q, s);
+    rb_query_begin(qa[i]);
+    rb_draw_elements(GL_TRIANGLES, n, GL_UNSIGNED_INT, at, base);
+    rb_query_end();
+    q.depth_test = 0;
+    apply_state(&q, s);
+    rb_query_begin(qb[i]);
+    rb_draw_elements(GL_TRIANGLES, n, GL_UNSIGNED_INT, at, base);
+    rb_query_end();
+    apply_state(st, s);
+    used[i] = 1;
+    cnt++;
+}
+
 /* After the solid half's draw: the see-through half, the same draw again. */
 static void see_second(const NvGlState *st, const GlSurf *s, GLsizei n, const void *at, GLint base)
 {
@@ -6248,7 +6309,7 @@ void nv2a_gl_draw_raw(const NvGlState *st, const NvGlVsState *vs,
         see_drawn(st);
         see_learn(st, n_idx);                 /* v312y */
     }
-    see = s_see_replay ? 0 : see_split(st, n_idx);   /* v312u */
+    see = (s_see_replay || st->sun) ? 0 : see_split(st, n_idx);   /* v312u; v316: the sun whole */
     if (see) {
         solid = *st;
         solid.alpha_func |= 0x1000u;
@@ -6464,6 +6525,7 @@ arrays_set:
         if (see && s_see_q2) rb_query_end();
         if (see && !see_hold(&solid, vs, slots, k, idx, n_idx, base, see_nat))
             see_second(st, s, (GLsizei)n_idx, (void *)(uintptr_t)ioff, base);
+        sun_queries(st, s, (GLsizei)n_idx, (void *)(uintptr_t)ioff, base);   /* v316 */
         tq_end(tq); fx_end(fx);
     } else {
     if (s_ib_off + ib > NV_GL_IB_BYTES) {
@@ -6479,6 +6541,7 @@ arrays_set:
         if (see && s_see_q2) rb_query_end();
         if (see && !see_hold(&solid, vs, slots, k, idx, n_idx, base, see_nat))
             see_second(st, s, (GLsizei)n_idx, (void *)(uintptr_t)s_ib_off, base);
+        sun_queries(st, s, (GLsizei)n_idx, (void *)(uintptr_t)s_ib_off, base);   /* v316 */
         tq_end(tq); fx_end(fx);
     }
     s_ib_off += ib;

@@ -21,6 +21,10 @@ extern char g_xbox_marks_title[96];           /* a line at the top right */
  * 640 x 480 units (squeezed in widescreen), its width, its texture */
 extern volatile float g_xbox_sunspot[3];
 extern volatile unsigned g_xbox_sunspot_tick, g_xbox_sunspot_tex;
+/* v316: how much of our sun's disc is seen (0..1, occlusion queries a few
+ * frames late), for the lens flare */
+extern volatile float g_xbox_sun_vis;
+extern volatile unsigned g_xbox_sun_vis_tick;
 
 /* kernel_file.c: told of each file the title opens (host path, UTF-8) */
 extern void (*g_xbox_on_open)(const char *host_path);
