@@ -2373,25 +2373,26 @@ static int init_gl(void)
     rb_tex_param(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     rb_tex_param(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     {   /* v315d: our sun, drawn in place of the game's sun's glow (its quad,
-         * its tint, added on): a hard-edged disc and two flat halo rings,
-         * in the middle of the quad; the rest clear */
+         * its tint, added on), in the middle of the quad; the rest clear.
+         * v315h: a smaller yellowish disc, hard-edged, and a glow of the same
+         * colour fading out from its edge to three times its diameter */
         enum { SN = 1024 };
         uint32_t *px = (uint32_t *)malloc((size_t)SN * SN * 4);
         if (px) {
             int x, y;
-            const float rc = 0.055f, r1 = 1.55f * rc, r2 = 2.3f * rc, aa = 1.5f / (SN / 2);
+            const float rc = 0.035f, rg = 3.0f * rc, aa = 1.5f / (SN / 2);
             for (y = 0; y < SN; y++)
                 for (x = 0; x < SN; x++) {
                     float dx = (x + 0.5f) / (SN / 2) - 1.0f, dy = (y + 0.5f) / (SN / 2) - 1.0f;
-                    float d = sqrtf(dx * dx + dy * dy), a, c;
-                    /* each band's edge smoothed over a pixel and a half */
+                    float d = sqrtf(dx * dx + dy * dy), a, g;
+                    /* the disc's edge smoothed over a pixel and a half */
                     float in0 = d <= rc - aa ? 1.0f : d >= rc + aa ? 0.0f : (rc + aa - d) / (2 * aa);
-                    float in1 = d <= r1 - aa ? 1.0f : d >= r1 + aa ? 0.0f : (r1 + aa - d) / (2 * aa);
-                    float in2 = d <= r2 - aa ? 1.0f : d >= r2 + aa ? 0.0f : (r2 + aa - d) / (2 * aa);
-                    a = in0 * 1.0f + (in1 - in0) * 0.30f + (in2 - in1) * 0.12f;
-                    c = 255.0f;
-                    px[(size_t)y * SN + x] = ((uint32_t)(a * 255.0f + 0.5f) << 24) | ((uint32_t)c << 16)
-                                           | ((uint32_t)(c * 0.98f) << 8) | (uint32_t)(c * 0.92f);
+                    /* the glow: from 0.55 at the edge to nothing at rg, eased */
+                    g = d >= rg ? 0.0f : d <= rc ? 1.0f : 1.0f - (d - rc) / (rg - rc);
+                    g = 0.55f * g * g;
+                    a = in0 + (1.0f - in0) * g;
+                    px[(size_t)y * SN + x] = ((uint32_t)(a * 255.0f + 0.5f) << 24) | (255u << 16)
+                                           | (200u << 8) | 45u;   /* yellowish (added on: pale yellow over the sky) */
                 }
             rb_tex_new(&s_suntex);
             rb_tex_bind_raw(GL_TEXTURE_2D, s_suntex);
