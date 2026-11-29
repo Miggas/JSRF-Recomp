@@ -59,7 +59,7 @@
 #include <sys/stat.h>
 #include "util.h"
 
-#define MODTOOL_VERSION "m29y"
+#define MODTOOL_VERSION "m29z"
 
 /* ---- the files ---- */
 
@@ -230,10 +230,12 @@ static int s_sel_snd = -1;
 static int16_t *s_snd_pcm;
 static int s_snd_frames;
 static SDL_AudioDeviceID s_audio;
-/* m29y: the Loop box. While it loops, the queue is [from, loop end) then copies of the loop:
-   s_q_end is where the first part ends, s_q_loops how many copies were queued after it */
-static int s_loop_on, s_q_looping, s_q_end, s_q_ls, s_q_le;
-static long long s_q_loops;
+/* m29z: the player feeds the device itself (an audio callback), so seeking, the Loop box and
+   the volume act at once and dragging the window doesn't starve it. s_cb_*: the callback's,
+   changed under SDL_LockAudioDevice */
+static int s_loop_on, s_volume = 100;
+static int s_cb_pos, s_cb_ls, s_cb_le, s_cb_loop, s_cb_ch, s_cb_gain = 65536;
+static volatile int s_cb_done;
 static char s_filter[64];
 static int s_nstages = -1;             /* m26: the stages found (-1: look again) */
 
@@ -478,6 +480,9 @@ static void settings_path(char *out)
     pjoin(out, d, "jsrf_modtool.ini");
 }
 
+static char s_ini_game[LPATH];   /* m29z: the game= in the ini, kept when only the volume is saved */
+static int s_ini_volume = -1;
+
 static void load_settings(void)
 {
     char p[LPATH];
@@ -486,11 +491,20 @@ static void load_settings(void)
     settings_path(p);
     b = read_file(p, &n);
     if (!b) return;
-    if (!strncmp(b, "game=", 5)) {
-        char *e = strpbrk(b + 5, "\r\n");
-        if (e) *e = 0;
-        snprintf(s_game, sizeof s_game, "%s", b + 5);
+    {   /* m29z: line by line (game=, volume=) */
+        char *line;
+        for (line = strtok(b, "\r\n"); line; line = strtok(NULL, "\r\n")) {
+            if (!strncmp(line, "game=", 5)) {
+                if (!s_game[0]) snprintf(s_game, sizeof s_game, "%s", line + 5);   /* not over the launcher's */
+                snprintf(s_ini_game, sizeof s_ini_game, "%s", line + 5);
+            } else if (!strncmp(line, "volume=", 7)) {
+                s_volume = atoi(line + 7);
+                if (s_volume < 0) s_volume = 0;
+                if (s_volume > 100) s_volume = 100;
+            }
+        }
     }
+    s_ini_volume = s_volume;
     free(b);
 }
 
@@ -534,8 +548,10 @@ static void save_settings(void)
 {
     char p[LPATH], t[LPATH + 16];
     settings_path(p);
-    snprintf(t, sizeof t, "game=%s\n", s_game);
+    if (!s_from_launcher) snprintf(s_ini_game, sizeof s_ini_game, "%s", s_game);
+    snprintf(t, sizeof t, "game=%s\nvolume=%d\n", s_ini_game, s_volume);
     write_file(p, t, strlen(t));
+    s_ini_volume = s_volume;
 }
 
 static void set_game(const char *d)
@@ -1373,8 +1389,39 @@ static void show_sound(int k)
     }
 }
 
-/* m29x: play from a frame, like a media player's seek bar (the queue holds from there to the end,
-   so "where it's playing" is still the frames minus what's left) */
+/* m29z: the device asks for len bytes: the sound from s_cb_pos, back to the loop start at its
+   end when looping, quiet once it's over */
+static void SDLCALL snd_cb(void *u, Uint8 *out, int len)
+{
+    int16_t *o = (int16_t *)out;
+    int n = len / (2 * s_cb_ch), i, c;
+    (void)u;
+    for (i = 0; i < n; i++) {
+        if (s_cb_loop && s_cb_pos >= s_cb_le) s_cb_pos = s_cb_ls;
+        if (s_cb_pos >= s_snd_frames) {
+            memset(o + (size_t)i * s_cb_ch, 0, (size_t)(n - i) * s_cb_ch * 2);
+            s_cb_done = 1;
+            return;
+        }
+        for (c = 0; c < s_cb_ch; c++)
+            o[(size_t)i * s_cb_ch + c] = (int16_t)(((int)s_snd_pcm[(size_t)s_cb_pos * s_cb_ch + c] * s_cb_gain) >> 16);
+        s_cb_pos++;
+    }
+}
+
+/* m29z: loop only while the Loop box is ticked, the sound has a loop and it hasn't passed it */
+static void set_cb_loop(void)
+{
+    const JSnd *s = &s_snd.s[s_sel_snd];
+    s_cb_ls = s->loop_start;
+    s_cb_le = s->loop_end < s_snd_frames ? s->loop_end : s_snd_frames;
+    s_cb_loop = s_loop_on && s->loop && s_cb_le > s_cb_ls && s_cb_ls >= 0 && s_cb_pos < s_cb_le;
+}
+
+/* volume 0..100, squared so the bar feels even to the ear */
+static void set_cb_gain(void) { s_cb_gain = (int)(65536.0 * (s_volume / 100.0) * (s_volume / 100.0)); }
+
+/* m29x: play from a frame, like a media player's seek bar */
 static void play_sound_from(int from)
 {
     SDL_AudioSpec want, have;
@@ -1383,63 +1430,39 @@ static void play_sound_from(int from)
     s = &s_snd.s[s_sel_snd];
     if (from < 0) from = 0;
     if (from >= s_snd_frames) from = s_snd_frames - 1;
-    s_q_ls = s->loop_start;
-    s_q_le = s->loop_end < s_snd_frames ? s->loop_end : s_snd_frames;
-    s_q_looping = s_loop_on && s->loop && s_q_le > s_q_ls && s_q_ls >= 0 && from < s_q_le;
-    s_q_end = s_q_looping ? s_q_le : s_snd_frames;
-    s_q_loops = 0;
-    if (s_audio) {   /* already open: swap what's queued, no gap from reopening the device */
-        SDL_ClearQueuedAudio(s_audio);
-        SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)from * s->ch, (Uint32)(s_q_end - from) * (Uint32)s->ch * 2);
-        SDL_PauseAudioDevice(s_audio, 0);
+    if (s_audio) {   /* already open: just move, no gap from reopening the device */
+        SDL_LockAudioDevice(s_audio);
+        s_cb_pos = from;
+        s_cb_done = 0;
+        set_cb_loop();
+        SDL_UnlockAudioDevice(s_audio);
         return;
     }
     if (!SDL_WasInit(SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         snprintf(s_msg, sizeof s_msg, "No sound output: %s", SDL_GetError());
         return;
     }
+    s_cb_pos = from;
+    s_cb_done = 0;
+    s_cb_ch = s->ch;
+    set_cb_loop();
+    set_cb_gain();
     SDL_zero(want);
     want.freq = s->rate;
     want.format = AUDIO_S16SYS;
     want.channels = (Uint8)s->ch;
     want.samples = 1024;
+    want.callback = snd_cb;
     s_audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);   /* SDL converts to what the device takes */
     if (!s_audio) { snprintf(s_msg, sizeof s_msg, "No sound output: %s", SDL_GetError()); return; }
-    SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)from * s->ch, (Uint32)(s_q_end - from) * (Uint32)s->ch * 2);
     SDL_PauseAudioDevice(s_audio, 0);
 }
 
-/* m29y: called every frame: keeps half a second of the loop queued */
-static void pump_sound(void)
-{
-    const JSnd *s;
-    Uint32 left, len;
-    if (!s_audio || !s_q_looping || s_sel_snd < 0 || !s_snd_pcm) return;
-    s = &s_snd.s[s_sel_snd];
-    len = (Uint32)(s_q_le - s_q_ls);
-    left = SDL_GetQueuedAudioSize(s_audio) / (2u * (Uint32)s->ch);
-    while (left < (Uint32)s->rate / 2) {
-        SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)s_q_ls * s->ch, len * (Uint32)s->ch * 2);
-        s_q_loops++;
-        left += len;
-    }
-}
-
-/* m29y: the frame playing now, given what's still queued */
-static int sound_pos(void)
-{
-    const JSnd *s = &s_snd.s[s_sel_snd];
-    long long left = SDL_GetQueuedAudioSize(s_audio) / (2u * (Uint32)s->ch), len, r;
-    if (!s_q_looping) return s_q_end - (int)left;
-    len = s_q_le - s_q_ls;
-    if (left > s_q_loops * len) return s_q_end - (int)(left - s_q_loops * len);
-    r = left % len;
-    return r ? s_q_le - (int)r : s_q_ls;
-}
+static int sound_pos(void) { return s_cb_pos; }
 
 static void play_sound(void) { stop_sound(); play_sound_from(0); }
 
-static int sound_playing(void) { return s_audio && SDL_GetQueuedAudioSize(s_audio) > 0; }
+static int sound_playing(void) { return s_audio && !s_cb_done; }
 
 static int export_sound(int k, int quiet)
 {
@@ -2308,7 +2331,7 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
                     nk_bool lp = s_loop_on ? nk_true : nk_false;
                     if (nk_checkbox_label(ctx, "Loop when playing", &lp)) {
                         s_loop_on = lp ? 1 : 0;
-                        if (playing) play_sound_from(sound_pos());   /* carry on from here, looping or not */
+                        if (s_audio) { SDL_LockAudioDevice(s_audio); set_cb_loop(); SDL_UnlockAudioDevice(s_audio); }
                     }
                 }
             }
@@ -2319,6 +2342,20 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
             if (nk_button_label(ctx, playing ? "Stop" : "Play")) { if (playing) stop_sound(); else play_sound(); }
             if (nk_button_label(ctx, "Export WAV")) export_sound(s_sel_snd, 0);
             if (nk_button_label(ctx, "Import WAV")) import_sound(s_sel_snd, NULL);
+            {   /* m29z: the volume, for listening only (the file isn't changed) */
+                int v = s_volume;
+                nk_layout_row_begin(ctx, NK_STATIC, row, 2);
+                nk_layout_row_push(ctx, 90);
+                nk_labelf(ctx, NK_TEXT_LEFT, "Volume %d%%", s_volume);
+                nk_layout_row_push(ctx, nk_window_get_content_region(ctx).w - 100);
+                nk_slider_int(ctx, 0, &v, 100, 1);
+                nk_layout_row_end(ctx);
+                if (v != s_volume) {
+                    s_volume = v;
+                    if (s_audio) { SDL_LockAudioDevice(s_audio); set_cb_gain(); SDL_UnlockAudioDevice(s_audio); }
+                    else set_cb_gain();
+                }
+            }
             nk_layout_row_dynamic(ctx, row, 3);
             if (nk_button_label(ctx, "Export all")) export_all_sounds();
             if (nk_button_label(ctx, "Edits folder")) {
@@ -2532,8 +2569,8 @@ int main(int argc, char **argv)
     if (!s_game[0]) {                           /* m11: the launcher's game folder when it's beside us */
         char g[LPATH];
         if (launcher_game(g)) { snprintf(s_game, sizeof s_game, "%s", g); s_from_launcher = 1; }
-        else load_settings();
     }
+    load_settings();                            /* m29z: the volume too; the game folder when none yet */
     win = SDL_CreateWindow("JSRF Mod Tool " MODTOOL_VERSION, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                            1280, 800, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (shot ? 0 : SDL_WINDOW_MAXIMIZED));   /* m29u: maximized (Miggas) */
     if (!win) { fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError()); return 1; }
@@ -2558,7 +2595,6 @@ int main(int argc, char **argv)
         SDL_Event e;
         int ww, wh;
         Uint64 f0 = SDL_GetPerformanceCounter();
-        pump_sound();
         nk_input_begin(ctx);
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = 0;
@@ -2685,6 +2721,7 @@ int main(int argc, char **argv)
         }
     }
     close_file();
+    if (s_volume != s_ini_volume) save_settings();   /* m29z: remember the volume */
     nk_sdl_shutdown();
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
