@@ -5772,9 +5772,10 @@ static void see_learn(const NvGlState *st, uint32_t n_idx)
 #define SEEQ_FR   64                      /* new questions a frame, at most */
 typedef struct { uint32_t sig, until; uint8_t state, zeros; } SeeLearn;  /* state: 0 ?, 1 see, 2 solid, 3 asked */
 static SeeLearn s_seel[SEEL_N];
-static uint32_t s_seeq_id[SEEQ_N], s_seeq_slot[SEEQ_N], s_seeq_fr[SEEQ_N];
+static uint32_t s_seeq_id[SEEQ_N], s_seeq_id2[SEEQ_N], s_seeq_slot[SEEQ_N], s_seeq_fr[SEEQ_N];
 static uint32_t s_seeq_head, s_seeq_tail, s_seeq_asked;
 static uint32_t s_see_q;                  /* the query for the see-through half being made, or 0 */
+static uint32_t s_see_q2;                 /* v314a: and for its solid half */
 
 static uint32_t seel_sig(const NvGlState *st, uint32_t n_idx)
 {
@@ -5798,12 +5799,13 @@ static SeeLearn *seel_find(uint32_t sig)
 static int see_learn_use(const NvGlState *st, uint32_t n_idx)
 {
     SeeLearn *e;
-    s_see_q = 0;
+    s_see_q = s_see_q2 = 0;
     if (s_seel_on < 0) {
         const char *v = getenv("RECOMP_SEETHRU_LEARN");
         s_seel_on = !(v && v[0] == '0');
         if (s_seel_on) {
             rb_query_new(SEEQ_N, s_seeq_id);
+            rb_query_new(SEEQ_N, s_seeq_id2);
             fprintf(stderr, "[GL] see-through fix: only draws seen to have see-through pixels are split (RECOMP_SEETHRU_LEARN=0: all)\n");
         }
     }
@@ -5818,6 +5820,7 @@ static int see_learn_use(const NvGlState *st, uint32_t n_idx)
         s_seeq_slot[k] = (uint32_t)(e - s_seel);
         s_seeq_fr[k] = s_see_fr;
         s_see_q = s_seeq_id[k];
+        s_see_q2 = s_seeq_id2[k];
         e->state = 3;
         s_seeq_asked++;
         s_seel_c_asked++;
@@ -5830,12 +5833,20 @@ static void see_learn_frame(void)
 {
     s_seeq_asked = 0;
     while (s_seeq_tail != s_seeq_head) {
-        uint32_t k = s_seeq_tail % SEEQ_N, v = 1;
+        uint32_t k = s_seeq_tail % SEEQ_N, v = 1, v2 = 0;
         SeeLearn *e;
         if (s_see_fr - s_seeq_fr[k] < 4u)
             break;
         rb_query_result(s_seeq_id[k], &v);
+        rb_query_result(s_seeq_id2[k], &v2);
         e = &s_seel[s_seeq_slot[k]];
+        /* v314a: glass when at least a quarter of what it drew is see-through.
+         * v313w split any draw with a see-through pixel, and nearly every
+         * alpha-tested texture has some: bilinear filtering softens a
+         * cut-out's edges. Miggas's v314 run drew more than ever (975k draws
+         * in 10 s against v313t's 86-201k). */
+        if (v && v2 && v * 4u < v + v2)
+            v = 0;
         if (e->state == 3) {
             if (v) { e->state = 1; e->zeros = 0; e->until = s_see_fr + 1800u; }
             else if (++e->zeros >= 3) { e->state = 2; e->zeros = 0; e->until = s_see_fr + 90u; }
@@ -6397,8 +6408,10 @@ arrays_set:
         size_t ioff = ring_alloc(&s_ri, ib, 4);
         int tq = tq_begin(), fx = fx_begin(st, n_idx / 3);
         memcpy(s_ri.map + ioff, idx, ib);
+        if (see && s_see_q2) rb_query_begin(s_see_q2);    /* v314a */
         rb_draw_elements(GL_TRIANGLES, (GLsizei)n_idx, GL_UNSIGNED_INT,
                                  (void *)(uintptr_t)ioff, base);
+        if (see && s_see_q2) rb_query_end();
         if (see && !see_hold(&solid, vs, slots, k, idx, n_idx, base, see_nat))
             see_second(st, s, (GLsizei)n_idx, (void *)(uintptr_t)ioff, base);
         tq_end(tq); fx_end(fx);
@@ -6410,8 +6423,10 @@ arrays_set:
     rb_buf_sub(GL_ELEMENT_ARRAY_BUFFER, (GLintptr)s_ib_off, (GLsizeiptr)ib, idx);
     {
         int tq = tq_begin(), fx = fx_begin(st, n_idx / 3);
+        if (see && s_see_q2) rb_query_begin(s_see_q2);    /* v314a */
         rb_draw_elements(GL_TRIANGLES, (GLsizei)n_idx, GL_UNSIGNED_INT,
                                  (void *)(uintptr_t)s_ib_off, base);
+        if (see && s_see_q2) rb_query_end();
         if (see && !see_hold(&solid, vs, slots, k, idx, n_idx, base, see_nat))
             see_second(st, s, (GLsizei)n_idx, (void *)(uintptr_t)s_ib_off, base);
         tq_end(tq); fx_end(fx);
