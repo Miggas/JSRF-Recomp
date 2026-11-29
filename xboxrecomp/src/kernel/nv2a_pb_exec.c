@@ -4077,6 +4077,13 @@ static float ws_k_for(int kind, const NvGlState *st, uint32_t *is_2d)
         float W = (float)st->width,
               over = s_gpu.idx_count <= 3 ? 4.0f : flat_plain ? 1.0f
                      : rt ? 0.25f : 0.05f;  /* zoom blur: larger */
+        /* v313z: into a target smaller than the screen, the same 640-wide
+         * quad overshoots by more: boost's 128x128 picture (squeezed since
+         * v313y) gets the shadow-darkening quad 640 wide, 5 widths; held to
+         * one width over, it was squeezed and the boost's shadows ended at the
+         * 4:3 edges (Miggas). Up to the screen's width past the edge, then. */
+        if (flat_plain && W > 0.0f && W < 640.0f && over < 640.0f / W)
+            over = 640.0f / W;
         /* v199: the span only decides batches that could be kept full
          * width (see `keep` below); for the rest -- nearly all of the 3D --
          * running up to 64 vertices through the CPU interpreter per draw was
