@@ -339,13 +339,16 @@ More settings, for testing and finding problems: [DEBUG.md](DEBUG.md).
 
 ## 7. Saves
 
-Your save is in the **`UDATA`** folder of the game folder, and the game's own
-settings in **`TDATA`**. Both are tiny: copy them to back up your progress or
-move it to another PC or the Deck.
+Your save is in the **`UDATA`** folder of the game folder. It's tiny: copy it
+to back up your progress or move it to another PC or the Deck. (`TDATA` stays
+empty: JSRF keeps nothing there.)
 
-The `savegame` folder, despite its name, is only the Xbox hard-disk cache. The
-game rebuilds it by itself, so you can delete it (with the game closed) and
-leave it out when copying the game somewhere.
+The **`cache`** folder is the Xbox's hard-disk cache. On a console the game
+copies its disc files there; here it reads them straight from `Media` instead,
+so the folder only holds the few files the game makes itself. You can delete
+it (with the game closed) and leave it out when copying the game somewhere.
+The old `savegame` folder of earlier versions is tidied away by itself on the
+first start.
 
 ---
 

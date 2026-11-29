@@ -208,6 +208,7 @@ static void portable_setup(void)
 
 /* v140: the first run with the saves in the game folder copies the old
  * ones (%LOCALAPPDATA%\\xboxrecomp) there, if that folder is not there yet */
+static void save_migrate(const char *save) __attribute__((unused));
 static void save_migrate(const char *save)
 {
     char old[MAX_PATH], from[MAX_PATH + 2], to[MAX_PATH + 2];
@@ -1143,9 +1144,41 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             snprintf(save, sizeof save, "%s", sd);
         else
             snprintf(save, sizeof save, "%s\\%s", gfull, (sd && *sd) ? sd : "savegame");
-        save_migrate(save);
+        /* v315 (Idea by Miggas): JSRF's saves are in UDATA in the game
+         * folder (partition 1), so save_dir held only the cache drive and
+         * the partition images. The cache drive is now the game folder's
+         * "cache" (RECOMP_CACHE_DIR), and its reads of files the game folder
+         * has come from there (RECOMP_CACHE_FROM_GAME=0: copied as before);
+         * the images go to the temporary folder (RECOMP_DEVICE_DIR). The
+         * old savegame folder is tidied once. (v140's copy of saves from
+         * %LOCALAPPDATA%\\xboxrecomp is gone: it would make it again.) */
+        {
+            extern void xbox_path_layout(const char *cache_dir, const char *device_dir, int cache_from_game);
+            const char *cd = getenv("RECOMP_CACHE_DIR"), *dd = getenv("RECOMP_DEVICE_DIR");
+            const char *cg = getenv("RECOMP_CACHE_FROM_GAME");
+            char cache[MAX_PATH], dev[MAX_PATH], tmp[MAX_PATH];
+            if (cd && *cd && (cd[0] == '\\' || cd[0] == '/' || cd[1] == ':'))
+                snprintf(cache, sizeof cache, "%s", cd);
+            else
+                snprintf(cache, sizeof cache, "%s\\%s", gfull, (cd && *cd) ? cd : "cache");
+            if (dd && *dd)
+                snprintf(dev, sizeof dev, "%s", dd);
+            else if (GetTempPathA(MAX_PATH, tmp))
+                snprintf(dev, sizeof dev, "%sJSRF-Recomp-devices", tmp);
+            else
+                snprintf(dev, sizeof dev, "%s", save);
+            xbox_path_layout(cache, dev, !(cg && cg[0] == '0'));
+            fprintf(stderr, "[CONFIG] cache drive in %s (%s), partition devices in %s\n", cache,
+                    (cg && cg[0] == '0') ? "game files copied into it, RECOMP_CACHE_FROM_GAME=0"
+                                         : "game files read from the game folder",
+                    dev);
+        }
         fprintf(stderr, "[CONFIG] saves in %s\n", save);
         xbox_path_init(g_game_dir, save);
+        {
+            extern void xbox_path_tidy_old(void);
+            xbox_path_tidy_old();
+        }
     }
 
     /* Step 5: Initialize kernel bridge (thunk table in Xbox memory) */

@@ -537,6 +537,17 @@ void xbox_kernel_set_ordinal_remap(const unsigned short *map, int count);
 
 /* Initialize path translation with base directories */
 void xbox_path_init(const char* game_dir, const char* save_dir);
+/* v315: where the cache drive (Z:, partitions 3-5) and the partition images
+ * go, and whether reads of cache files are answered from the game folder;
+ * before xbox_path_init. NULL/"" keeps <save_dir>/Cache and save_dir. */
+void xbox_path_layout(const char *cache_dir, const char *device_dir, int cache_from_game);
+/* v315: the next translation is for an open that only reads (1) or not (0) */
+void xbox_path_intent(int read_only);
+/* v315: the last translation answered a cache-drive read from the game folder */
+int xbox_path_last_overlay(void);
+/* v315: after xbox_path_init with a layout: tidy save_dir of what used to be
+ * there (partition images, cache copies of game files) */
+void xbox_path_tidy_old(void);
 
 /*
  * Character type of a translated host path. The Win32 file APIs take wide

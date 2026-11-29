@@ -21,6 +21,48 @@
  * example to print who opened a file). NULL by default. */
 void (*g_xbox_path_hook)(const char *xbox_path) = NULL;
 
+
+/* ── v315: the cache drive and the partition devices, placed by the title ──
+ * (Idea by Miggas.) xbox_path_layout(), called before xbox_path_init(), can
+ *  - put the cache drive (Z:, partitions 3-5) in a folder of its own instead
+ *    of <save_dir>/Cache;
+ *  - put the partition devices' image files somewhere else than save_dir
+ *    (a temporary folder: they hold nothing of the player's: a partition
+ *    table written at every start and the format a title gives its cache
+ *    drive);
+ *  - serve the cache drive's files from the game folder: a title that keeps
+ *    copies of its disc files on the cache drive (JSRF opens z:\Media\...,
+ *    and on a miss reads d:\Media\..., writes a "~" copy and renames it) has
+ *    its read-only opens of z:\X answered with <game_dir>\X when that file is
+ *    there, so it finds them "cached" and never copies; what it opens to
+ *    write still goes to the cache folder (its own files).
+ * The opener says whether it only reads (xbox_path_intent), as the path
+ * alone can't tell; anything else is taken for a write. */
+static char s_layout_cache[MAX_PATH], s_layout_dev[MAX_PATH];
+static int s_layout_media;
+static XBOX_THREAD_LOCAL int s_intent_read;
+static XBOX_THREAD_LOCAL int s_last_overlay;   /* the last translation was one */
+
+int xbox_path_last_overlay(void)
+{
+    return s_last_overlay;
+}
+
+void xbox_path_layout(const char *cache_dir, const char *device_dir, int cache_from_game)
+{
+    snprintf(s_layout_cache, sizeof s_layout_cache, "%s", cache_dir ? cache_dir : "");
+    snprintf(s_layout_dev, sizeof s_layout_dev, "%s", device_dir ? device_dir : "");
+    s_layout_media = cache_from_game;
+}
+
+void xbox_path_intent(int read_only)
+{
+    s_intent_read = read_only;
+}
+
+/* the rule for the cache drive (its sub-folder is "Cache") */
+static int rule_is_cache(int i);
+
 /*
  * Helper: check if an ANSI string starts with a prefix (case-insensitive).
  * Returns the number of chars consumed from the prefix, or 0 if no match.
@@ -84,6 +126,11 @@ static const path_rule s_rules[] = {
     { "\\??\\T:\\",                           1, "\\TitleData","/TitleData"  },
 };
 #define PATH_RULE_COUNT ((int)(sizeof(s_rules) / sizeof(s_rules[0])))
+
+static int rule_is_cache(int i)
+{
+    return s_rules[i].sub_posix && !strcmp(s_rules[i].sub_posix, "/Cache");
+}
 
 /*
  * Rewrite a path through a drive letter the title mapped for itself.
@@ -176,6 +223,8 @@ const wchar_t *xbox_LastHostPath(void)
 
 static WCHAR s_game_dir[MAX_PATH];
 static WCHAR s_save_dir[MAX_PATH];
+static WCHAR s_cache_dir[MAX_PATH];        /* v315: Z:, partitions 3-5 */
+static WCHAR s_dev_dir[MAX_PATH];          /* v315: the partition images */
 static BOOL  s_initialized = FALSE;
 
 /*
@@ -266,7 +315,7 @@ static BOOL xbox_partition_device_path(const char *xbox_path, WCHAR *out, DWORD 
     if (*rest != '\0')
         return FALSE;
 
-    swprintf_s(out, n, L"%s\\Partition%c.img", s_save_dir, (WCHAR)digit);
+    swprintf_s(out, n, L"%s\\Partition%c.img", s_dev_dir, (WCHAR)digit);
     return TRUE;
 }
 
@@ -316,6 +365,22 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
         if (GetFullPathNameW(s_save_dir, MAX_PATH, full, NULL))
             wcscpy_s(s_save_dir, MAX_PATH, full);
     }
+    /* v315: the cache drive's and the devices' folders (xbox_path_layout) */
+    {
+        WCHAR full[MAX_PATH];
+        if (s_layout_cache[0]) {
+            MultiByteToWideChar(CP_UTF8, 0, s_layout_cache, -1, s_cache_dir, MAX_PATH);
+            if (GetFullPathNameW(s_cache_dir, MAX_PATH, full, NULL))
+                wcscpy_s(s_cache_dir, MAX_PATH, full);
+        } else
+            swprintf_s(s_cache_dir, MAX_PATH, L"%s\\Cache", s_save_dir);
+        if (s_layout_dev[0]) {
+            MultiByteToWideChar(CP_UTF8, 0, s_layout_dev, -1, s_dev_dir, MAX_PATH);
+            if (GetFullPathNameW(s_dev_dir, MAX_PATH, full, NULL))
+                wcscpy_s(s_dev_dir, MAX_PATH, full);
+        } else
+            wcscpy_s(s_dev_dir, MAX_PATH, s_save_dir);
+    }
 
     /* Create the save-side directories. T:/U:/Z: map into subdirectories of
      * save_dir, and a title that opens a file there with a create disposition
@@ -332,12 +397,17 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
                                        L"SystemData" };
         WCHAR image[MAX_PATH];
         WCHAR dir[MAX_PATH];
-        SHCreateDirectoryExW(NULL, s_save_dir, NULL);
-        for (int i = 0; i < (int)(sizeof(subs) / sizeof(subs[0])); i++) {
-            swprintf_s(dir, MAX_PATH, L"%s\\%s", s_save_dir, subs[i]);
-            SHCreateDirectoryExW(NULL, dir, NULL);
+        /* v315: with a layout set, the folders are made when first used
+         * (the translation makes them), so none is left empty */
+        if (!s_layout_cache[0] && !s_layout_dev[0]) {
+            SHCreateDirectoryExW(NULL, s_save_dir, NULL);
+            for (int i = 0; i < (int)(sizeof(subs) / sizeof(subs[0])); i++) {
+                swprintf_s(dir, MAX_PATH, L"%s\\%s", s_save_dir, subs[i]);
+                SHCreateDirectoryExW(NULL, dir, NULL);
+            }
         }
-        swprintf_s(image, MAX_PATH, L"%s\\%s", s_save_dir, XBOX_DISK_IMAGE_NAME);
+        SHCreateDirectoryExW(NULL, s_dev_dir, NULL);
+        swprintf_s(image, MAX_PATH, L"%s\\%s", s_dev_dir, XBOX_DISK_IMAGE_NAME);
         xbox_write_partition_table(image);
         /* The other partition devices, sized to the same geometry the table
          * above describes, so a title that asks the device how big it is gets
@@ -359,7 +429,7 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
                 LARGE_INTEGER end;
 
                 swprintf_s(image, MAX_PATH, L"%s\\Partition%d.img",
-                           s_save_dir, p);
+                           s_dev_dir, p);
                 h = CreateFileW(image, GENERIC_WRITE, FILE_SHARE_READ, NULL,
                                 OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
                 if (h == INVALID_HANDLE_VALUE)
@@ -376,6 +446,85 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
 
     s_initialized = TRUE;
     xbox_log(XBOX_LOG_INFO, XBOX_LOG_PATH, "Path init: game=%S, save=%S", s_game_dir, s_save_dir);
+}
+
+
+/* v315: tidy the folder the cache drive and the partition images used to be
+ * in (save_dir) once a layout puts them elsewhere: the images go; each file
+ * under its Cache folder goes when the game folder has the same file (a copy
+ * the title made of a disc file: same size, or rounded up to 512 bytes as
+ * the title writes them), else moves to the cache folder (the title's own
+ * files); folders left empty go, the old folder itself too. Nothing the
+ * player keeps elsewhere is touched. Returns the number of copies removed. */
+static int tidy_dir_w(const WCHAR *dir, size_t base_len, int *moved)
+{
+    WCHAR pat[MAX_PATH], p[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    HANDLE f;
+    int n = 0;
+    swprintf_s(pat, MAX_PATH, L"%s\\*", dir);
+    f = FindFirstFileW(pat, &fd);
+    if (f == INVALID_HANDLE_VALUE)
+        return 0;
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L".."))
+            continue;
+        swprintf_s(p, MAX_PATH, L"%s\\%s", dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            n += tidy_dir_w(p, base_len, moved);
+            RemoveDirectoryW(p);              /* only when empty */
+        } else {
+            WCHAR orig[MAX_PATH], to[MAX_PATH];
+            WIN32_FILE_ATTRIBUTE_DATA a;
+            ULONGLONG cs = ((ULONGLONG)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+            const WCHAR *rel = p + base_len;
+            while (*rel == L'\\') rel++;
+            swprintf_s(orig, MAX_PATH, L"%s\\%s", s_game_dir, rel);
+            if (GetFileAttributesExW(orig, GetFileExInfoStandard, &a)
+                    && !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                ULONGLONG os = ((ULONGLONG)a.nFileSizeHigh << 32) | a.nFileSizeLow;
+                if (cs == os || cs == ((os + 511) & ~511ull)) {
+                    if (DeleteFileW(p)) n++;
+                    continue;
+                }
+            }
+            swprintf_s(to, MAX_PATH, L"%s\\%s", s_cache_dir, rel);
+            {
+                WCHAR d[MAX_PATH], *sl;
+                wcscpy_s(d, MAX_PATH, to);
+                sl = wcsrchr(d, L'\\');
+                if (sl) { *sl = 0; SHCreateDirectoryExW(NULL, d, NULL); }
+            }
+            if (MoveFileExW(p, to, MOVEFILE_COPY_ALLOWED)) (*moved)++;
+        }
+    } while (FindNextFileW(f, &fd));
+    FindClose(f);
+    return n;
+}
+
+void xbox_path_tidy_old(void)
+{
+    WCHAR p[MAX_PATH];
+    int i, n, moved = 0, imgs = 0;
+    static const WCHAR *subs[] = { L"Cache", L"TitleData", L"UserData", L"SystemData" };
+    if (!s_initialized || !_wcsicmp(s_dev_dir, s_save_dir)
+            || GetFileAttributesW(s_save_dir) == INVALID_FILE_ATTRIBUTES)
+        return;
+    for (i = 0; i <= 5; i++) {
+        swprintf_s(p, MAX_PATH, L"%s\\Partition%d.img", s_save_dir, i);
+        if (DeleteFileW(p)) imgs++;
+    }
+    swprintf_s(p, MAX_PATH, L"%s\\Cache", s_save_dir);
+    n = _wcsicmp(p, s_cache_dir) ? tidy_dir_w(p, wcslen(p), &moved) : 0;
+    for (i = 0; i < 4; i++) {
+        swprintf_s(p, MAX_PATH, L"%s\\%s", s_save_dir, subs[i]);
+        RemoveDirectoryW(p);                  /* only when empty */
+    }
+    RemoveDirectoryW(s_save_dir);
+    fprintf(stderr, "[PATH] old %S tidied: %d partition images and %d cache copies of game files removed, "
+            "%d of the game's own files moved to %S%s\n", s_save_dir, imgs, n, moved, s_cache_dir,
+            GetFileAttributesW(s_save_dir) == INVALID_FILE_ATTRIBUTES ? "; the folder is gone"
+                                                                    : "; other files kept there");
 }
 
 /* The host path the last translation produced.
@@ -406,6 +555,7 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
 
     if (!s_initialized)
         xbox_path_init(NULL, NULL);
+    s_last_overlay = 0;                         /* v315 */
 
     {
         char linked[512];
@@ -425,6 +575,33 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
             remainder = xbox_path + skip;
             base_dir  = s_rules[i].to_save ? s_save_dir : s_game_dir;
             sub_dir   = s_rules[i].sub_win;
+            if (rule_is_cache(i)) {
+                /* v315: the cache drive's own folder; a read of a file the
+                 * game folder has is answered from there */
+                const char *r = remainder;
+                while (*r == '\\' || *r == '/')
+                    r++;
+                if (s_layout_media && s_intent_read && *r) {
+                    WCHAR rw[MAX_PATH], cand[MAX_PATH];
+                    DWORD a;
+                    MultiByteToWideChar(CP_ACP, 0, r, -1, rw, MAX_PATH);
+                    for (WCHAR *q = rw; *q; q++)
+                        if (*q == L'/') *q = L'\\';
+                    swprintf_s(cand, MAX_PATH, L"%s\\%s", s_game_dir, rw);
+                    a = GetFileAttributesW(cand);
+                    if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) {
+                        fprintf(stderr, "  [PATH] %s (read from the game folder, not copied to the cache)\n", xbox_path);
+                        fflush(stderr);
+                        wcscpy_s(host_path_buf, buf_size, cand);
+                        xbox_remember_host_path(host_path_buf);
+                        s_last_overlay = 1;
+                        return TRUE;
+                    }
+                }
+                base_dir = s_cache_dir;
+                sub_dir  = NULL;
+                SHCreateDirectoryExW(NULL, s_cache_dir, NULL);
+            }
             goto translate;
         }
     }
@@ -498,6 +675,8 @@ translate:
 
 static char s_game_dir[MAX_PATH];
 static char s_save_dir[MAX_PATH];
+static char s_cache_dir[MAX_PATH];         /* v315: Z:, partitions 3-5 */
+static char s_dev_dir[MAX_PATH];           /* v315: the partition images */
 static BOOL s_initialized = FALSE;
 
 #define XBOX_PART_TABLE_OFFSET 0x800
@@ -580,7 +759,7 @@ static BOOL xbox_partition_device_path(const char *xbox_path, char *out, DWORD n
         rest++;
     if (*rest != '\0')
         return FALSE;
-    snprintf(out, n, "%s/Partition%c.img", s_save_dir, (char)digit);
+    snprintf(out, n, "%s/Partition%c.img", s_dev_dir, (char)digit);
     return TRUE;
 }
 
@@ -616,6 +795,15 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
             snprintf(s_save_dir, sizeof(s_save_dir), "%s", full);
     }
 
+    /* v315: the cache drive's and the devices' folders (xbox_path_layout) */
+    if (s_layout_cache[0])
+        snprintf(s_cache_dir, sizeof s_cache_dir, "%s", s_layout_cache);
+    else
+        snprintf(s_cache_dir, sizeof s_cache_dir, "%s/Cache", s_save_dir);
+    snprintf(s_dev_dir, sizeof s_dev_dir, "%s", s_layout_dev[0] ? s_layout_dev : s_save_dir);
+    strip_trailing_slash(s_cache_dir);
+    strip_trailing_slash(s_dev_dir);
+
     /* the save-side folders and the partition images, as on Windows */
     {
         static const char *subs[] = { "TitleData", "UserData", "Cache", "SystemData" };
@@ -624,17 +812,20 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
         };
         char p[MAX_PATH + 32];
         int i;
-        mkdir_p(s_save_dir);
-        for (i = 0; i < (int)(sizeof(subs) / sizeof(subs[0])); i++) {
-            snprintf(p, sizeof p, "%s/%s", s_save_dir, subs[i]);
-            mkdir_p(p);
+        if (!s_layout_cache[0] && !s_layout_dev[0]) {   /* v315: else made when used */
+            mkdir_p(s_save_dir);
+            for (i = 0; i < (int)(sizeof(subs) / sizeof(subs[0])); i++) {
+                snprintf(p, sizeof p, "%s/%s", s_save_dir, subs[i]);
+                mkdir_p(p);
+            }
         }
-        snprintf(p, sizeof p, "%s/Partition0.img", s_save_dir);
+        mkdir_p(s_dev_dir);
+        snprintf(p, sizeof p, "%s/Partition0.img", s_dev_dir);
         xbox_write_partition_table(p);
         for (i = 1; i <= 5; i++) {
             int fd;
             struct stat st;
-            snprintf(p, sizeof p, "%s/Partition%d.img", s_save_dir, i);
+            snprintf(p, sizeof p, "%s/Partition%d.img", s_dev_dir, i);
             fd = open(p, O_WRONLY | O_CREAT, 0644);
             if (fd < 0)
                 continue;
@@ -648,6 +839,74 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
     s_initialized = TRUE;
     xbox_log(XBOX_LOG_INFO, XBOX_LOG_PATH, "Path init: game=%s, save=%s",
              s_game_dir, s_save_dir);
+}
+
+
+/* v315: as the Windows side's xbox_path_tidy_old */
+static void ci_resolve(char *path, size_t base_len);
+static int tidy_dir_p(const char *dir, size_t base_len, int *moved)
+{
+    DIR *d = opendir(dir);
+    struct dirent *de;
+    int n = 0;
+    if (!d)
+        return 0;
+    while ((de = readdir(d)) != NULL) {
+        char p[MAX_PATH];
+        struct stat st;
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+            continue;
+        snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
+        if (lstat(p, &st) != 0)
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            n += tidy_dir_p(p, base_len, moved);
+            rmdir(p);                          /* only when empty */
+        } else if (S_ISREG(st.st_mode)) {
+            char orig[MAX_PATH], to[MAX_PATH], dd[MAX_PATH], *sl;
+            struct stat os;
+            const char *rel = p + base_len;
+            while (*rel == '/') rel++;
+            snprintf(orig, sizeof orig, "%s/%s", s_game_dir, rel);
+            ci_resolve(orig, strlen(s_game_dir));
+            if (stat(orig, &os) == 0 && S_ISREG(os.st_mode)
+                    && (st.st_size == os.st_size
+                        || (unsigned long long)st.st_size == (((unsigned long long)os.st_size + 511) & ~511ull))) {
+                if (unlink(p) == 0) n++;
+                continue;
+            }
+            snprintf(to, sizeof to, "%s/%s", s_cache_dir, rel);
+            snprintf(dd, sizeof dd, "%s", to);
+            if ((sl = strrchr(dd, '/')) != NULL) { *sl = 0; mkdir_p(dd); }
+            if (rename(p, to) == 0) (*moved)++;
+        }
+    }
+    closedir(d);
+    return n;
+}
+
+void xbox_path_tidy_old(void)
+{
+    char p[MAX_PATH + 32];
+    int i, n, moved = 0, imgs = 0;
+    static const char *subs[] = { "Cache", "TitleData", "UserData", "SystemData" };
+    struct stat st;
+    if (!s_initialized || !strcmp(s_dev_dir, s_save_dir) || stat(s_save_dir, &st) != 0)
+        return;
+    for (i = 0; i <= 5; i++) {
+        snprintf(p, sizeof p, "%s/Partition%d.img", s_save_dir, i);
+        if (unlink(p) == 0) imgs++;
+    }
+    snprintf(p, sizeof p, "%s/Cache", s_save_dir);
+    n = strcmp(p, s_cache_dir) ? tidy_dir_p(p, strlen(p), &moved) : 0;
+    for (i = 0; i < 4; i++) {
+        snprintf(p, sizeof p, "%s/%s", s_save_dir, subs[i]);
+        rmdir(p);
+    }
+    rmdir(s_save_dir);
+    fprintf(stderr, "[PATH] old %s tidied: %d partition images and %d cache copies of game files removed, "
+            "%d of the game's own files moved to %s%s\n", s_save_dir, imgs, n, moved, s_cache_dir,
+            stat(s_save_dir, &st) != 0 ? "; the folder is gone" : "; other files kept there");
 }
 
 /* the path as asked, or failing that the same path matched ignoring case,
@@ -713,6 +972,7 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
 
     if (!s_initialized)
         xbox_path_init(NULL, NULL);
+    s_last_overlay = 0;                         /* v315 */
 
     {
         char linked[512];
@@ -731,6 +991,31 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
             remainder = xbox_path + skip;
             base_dir  = s_rules[i].to_save ? s_save_dir : s_game_dir;
             sub_dir   = s_rules[i].sub_posix;
+            if (rule_is_cache(i)) {
+                /* v315: the cache drive's own folder; a read of a file the
+                 * game folder has is answered from there (Windows' note) */
+                const char *r = remainder;
+                while (*r == '\\' || *r == '/')
+                    r++;
+                if (s_layout_media && s_intent_read && *r) {
+                    char cand[MAX_PATH];
+                    struct stat st;
+                    size_t gl = strlen(s_game_dir);
+                    snprintf(cand, sizeof cand, "%s/%s", s_game_dir, r);
+                    for (char *q = cand + gl; *q; q++)
+                        if (*q == '\\') *q = '/';
+                    ci_resolve(cand, gl);
+                    if (stat(cand, &st) == 0 && S_ISREG(st.st_mode)) {
+                        fprintf(stderr, "  [PATH] %s (read from the game folder, not copied to the cache)\n", xbox_path);
+                        snprintf(host_path_buf, buf_size, "%s", cand);
+                        s_last_overlay = 1;
+                        return TRUE;
+                    }
+                }
+                base_dir = s_cache_dir;
+                sub_dir  = NULL;
+                mkdir_p(s_cache_dir);
+            }
             goto translate;
         }
     }

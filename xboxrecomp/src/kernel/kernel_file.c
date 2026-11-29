@@ -137,6 +137,55 @@ static BOOL translate_obj_path(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes,
     return xbox_translate_path(xbox_path, win_path, buf_size);
 }
 
+
+/* v315: handles of game-folder files opened for the cache drive. The title
+ * reads its cache copies by whole 512-byte sectors (its copies are padded
+ * so: the mod tool's m1c found an unpadded one made a read come up short
+ * and the game wait forever), so a read of one of these that ends short at
+ * the end of the file is filled with zeros to the next 512 bytes, as the
+ * copy would have given. */
+#define PADH_N 64
+static void *s_padh[PADH_N];
+static void padh_add(void *h)
+{
+    int i;
+    for (i = 0; i < PADH_N; i++)
+        if (__sync_bool_compare_and_swap(&s_padh[i], (void *)0, h))
+            return;
+}
+static int padh_has(void *h)
+{
+    int i;
+    if (!h) return 0;
+    for (i = 0; i < PADH_N; i++)
+        if (s_padh[i] == h) return 1;
+    return 0;
+}
+static void padh_del(void *h)
+{
+    int i;
+    for (i = 0; i < PADH_N; i++)
+        __sync_bool_compare_and_swap(&s_padh[i], h, (void *)0);
+}
+/* how many zero bytes to add after `got` bytes read at `at` from a file of
+ * `size`, asked for `want` */
+static unsigned long long padh_fill(unsigned long long at, unsigned long long got,
+                                    unsigned long long want, unsigned long long size)
+{
+    unsigned long long end = at + got, pad = (size + 511) & ~511ull;
+    if (got >= want || end < size || end >= pad)
+        return 0;
+    return (want - got < pad - end) ? want - got : pad - end;
+}
+
+/* v315: an open that only reads an existing file (kernel_path's cache
+ * drive answers those from the game folder) */
+static int open_reads_only(ACCESS_MASK a, ULONG disp)
+{
+    const ACCESS_MASK w = 0x00000002u | 0x00000004u | 0x00000010u | 0x00000100u
+                        | 0x00010000u | 0x40000000u | 0x10000000u | 0x02000000u;
+    return disp == 1u /* FILE_OPEN */ && !(a & w);
+}
 NTSTATUS __stdcall xbox_NtCreateFile(
     PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     PXBOX_OBJECT_ATTRIBUTES ObjectAttributes, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
@@ -151,10 +200,13 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     if (!FileHandle || !ObjectAttributes)
         return STATUS_INVALID_PARAMETER;
 
+    xbox_path_intent(open_reads_only(DesiredAccess, CreateDisposition));   /* v315 */
     if (!translate_obj_path(ObjectAttributes, win_path, MAX_PATH)) {
+        xbox_path_intent(0);
         xbox_log(XBOX_LOG_ERROR, XBOX_LOG_FILE, "NtCreateFile: path translation failed");
         return STATUS_OBJECT_PATH_NOT_FOUND;
     }
+    xbox_path_intent(0);
 
     /* A partition device opened as a directory.
      *
@@ -227,6 +279,8 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     }
 
     *FileHandle = h;
+    if (xbox_path_last_overlay())              /* v315 */
+        padh_add(h);
     if (IoStatusBlock) {
         IoStatusBlock->Status = STATUS_SUCCESS;
         IoStatusBlock->Information = (CreateDisposition == XBOX_FILE_CREATE) ? 2 : 1;
@@ -284,6 +338,29 @@ NTSTATUS __stdcall xbox_NtReadFile(
         }
     }
 
+    if ((result || GetLastError() == ERROR_HANDLE_EOF) && padh_has(FileHandle)) {   /* v315 */
+        LARGE_INTEGER sz, cur, zero;
+        zero.QuadPart = 0;
+        if (GetFileSizeEx(FileHandle, &sz)) {
+            unsigned long long at;
+            if (ByteOffset && ByteOffset->QuadPart >= 0)
+                at = (unsigned long long)ByteOffset->QuadPart;
+            else if (SetFilePointerEx(FileHandle, zero, &cur, FILE_CURRENT))
+                at = (unsigned long long)cur.QuadPart - bytes_read;
+            else
+                at = (unsigned long long)sz.QuadPart;
+            {
+                unsigned long long f = padh_fill(at, bytes_read, Length, (unsigned long long)sz.QuadPart);
+                if (f) {
+                    xbox_gw_host_write(Buffer, Length, 1);
+                    memset((char *)Buffer + bytes_read, 0, (size_t)f);
+                    xbox_gw_host_write(Buffer, Length, 0);
+                    bytes_read += (DWORD)f;
+                    result = TRUE;
+                }
+            }
+        }
+    }
     if (result || GetLastError() == ERROR_HANDLE_EOF) {
         IoStatusBlock->Information = bytes_read;
         if (bytes_read == 0 && Length > 0) {
@@ -343,6 +420,7 @@ NTSTATUS __stdcall xbox_NtClose(HANDLE Handle)
     XBOX_TRACE(XBOX_LOG_FILE, "NtClose(handle=%p)", Handle);
     if (Handle && Handle != INVALID_HANDLE_VALUE) {
         xbox_dir_context_drop(Handle);
+        padh_del(Handle);                      /* v315 */
         CloseHandle(Handle);
         return STATUS_SUCCESS;
     }
@@ -590,8 +668,13 @@ NTSTATUS __stdcall xbox_NtQueryFullAttributesFile(
 
     if (!FileInformation)
         return STATUS_INVALID_PARAMETER;
-    if (!translate_obj_path(ObjectAttributes, win_path, MAX_PATH))
-        return STATUS_OBJECT_PATH_NOT_FOUND;
+    xbox_path_intent(1);                       /* v315: a look, no write */
+    {
+        BOOL ok = translate_obj_path(ObjectAttributes, win_path, MAX_PATH);
+        xbox_path_intent(0);
+        if (!ok)
+            return STATUS_OBJECT_PATH_NOT_FOUND;
+    }
 
     if (!GetFileAttributesExW(win_path, GetFileExInfoStandard, &fad)) {
         DWORD err = GetLastError();
@@ -838,6 +921,55 @@ static NTSTATUS errno_to_status(int e)
     }
 }
 
+
+/* v315: handles of game-folder files opened for the cache drive. The title
+ * reads its cache copies by whole 512-byte sectors (its copies are padded
+ * so: the mod tool's m1c found an unpadded one made a read come up short
+ * and the game wait forever), so a read of one of these that ends short at
+ * the end of the file is filled with zeros to the next 512 bytes, as the
+ * copy would have given. */
+#define PADH_N 64
+static void *s_padh[PADH_N];
+static void padh_add(void *h)
+{
+    int i;
+    for (i = 0; i < PADH_N; i++)
+        if (__sync_bool_compare_and_swap(&s_padh[i], (void *)0, h))
+            return;
+}
+static int padh_has(void *h)
+{
+    int i;
+    if (!h) return 0;
+    for (i = 0; i < PADH_N; i++)
+        if (s_padh[i] == h) return 1;
+    return 0;
+}
+static void padh_del(void *h)
+{
+    int i;
+    for (i = 0; i < PADH_N; i++)
+        __sync_bool_compare_and_swap(&s_padh[i], h, (void *)0);
+}
+/* how many zero bytes to add after `got` bytes read at `at` from a file of
+ * `size`, asked for `want` */
+static unsigned long long padh_fill(unsigned long long at, unsigned long long got,
+                                    unsigned long long want, unsigned long long size)
+{
+    unsigned long long end = at + got, pad = (size + 511) & ~511ull;
+    if (got >= want || end < size || end >= pad)
+        return 0;
+    return (want - got < pad - end) ? want - got : pad - end;
+}
+
+/* v315: an open that only reads an existing file (kernel_path's cache
+ * drive answers those from the game folder) */
+static int open_reads_only(ACCESS_MASK a, ULONG disp)
+{
+    const ACCESS_MASK w = 0x00000002u | 0x00000004u | 0x00000010u | 0x00000100u
+                        | 0x00010000u | 0x40000000u | 0x10000000u | 0x02000000u;
+    return disp == 1u /* FILE_OPEN */ && !(a & w);
+}
 NTSTATUS __stdcall xbox_NtCreateFile(
     PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     PXBOX_OBJECT_ATTRIBUTES ObjectAttributes, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
@@ -851,10 +983,13 @@ NTSTATUS __stdcall xbox_NtCreateFile(
         return STATUS_INVALID_PARAMETER;
 
     const char* xbox_path = get_xbox_path(ObjectAttributes);
+    xbox_path_intent(open_reads_only(DesiredAccess, CreateDisposition));   /* v315 */
     if (!xbox_path || !xbox_translate_path(xbox_path, host_path, MAX_PATH)) {
+        xbox_path_intent(0);
         xbox_log(XBOX_LOG_ERROR, XBOX_LOG_FILE, "NtCreateFile: path translation failed");
         return STATUS_OBJECT_PATH_NOT_FOUND;
     }
+    xbox_path_intent(0);
 
     int fd;
     /* v244: a partition device opened as a directory (a free-space query)
@@ -889,6 +1024,8 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     }
 
     *FileHandle = w32_open_handle(fd, host_path);
+    if (xbox_path_last_overlay())              /* v315 */
+        padh_add(*FileHandle);
     if (IoStatusBlock) {
         IoStatusBlock->Status = STATUS_SUCCESS;
         IoStatusBlock->Information = (CreateDisposition == XBOX_FILE_CREATE) ? 2 : 1;
@@ -934,6 +1071,21 @@ NTSTATUS __stdcall xbox_NtReadFile(
         return STATUS_UNSUCCESSFUL;
     }
 
+    if (padh_has(FileHandle)) {               /* v315 */
+        struct stat st;
+        if (fstat(fd, &st) == 0) {
+            unsigned long long at = (ByteOffset && ByteOffset->QuadPart >= 0)
+                ? (unsigned long long)ByteOffset->QuadPart
+                : (unsigned long long)lseek(fd, 0, SEEK_CUR) - (unsigned long long)n;
+            unsigned long long f = padh_fill(at, (unsigned long long)n, Length, (unsigned long long)st.st_size);
+            if (f) {
+                xbox_gw_host_write(Buffer, Length, 1);
+                memset((char *)Buffer + n, 0, (size_t)f);
+                xbox_gw_host_write(Buffer, Length, 0);
+                n += (ssize_t)f;
+            }
+        }
+    }
     IoStatusBlock->Information = (ULONG_PTR)n;
     if (n == 0 && Length > 0) {
         IoStatusBlock->Status = STATUS_END_OF_FILE;
@@ -984,6 +1136,7 @@ NTSTATUS __stdcall xbox_NtClose(HANDLE Handle)
     if (Handle && Handle != INVALID_HANDLE_VALUE) {
         /* v244e: its directory search goes with it, as on Windows */
         posix_dir_context_drop(Handle);
+        padh_del(Handle);                      /* v315 */
         CloseHandle(Handle);
         return STATUS_SUCCESS;
     }
@@ -1186,8 +1339,12 @@ NTSTATUS __stdcall xbox_NtQueryFullAttributesFile(
     if (!FileInformation)
         return STATUS_INVALID_PARAMETER;
     const char* xbox_path = get_xbox_path(ObjectAttributes);
-    if (!xbox_path || !xbox_translate_path(xbox_path, host_path, MAX_PATH))
+    xbox_path_intent(1);                       /* v315: a look, no write */
+    if (!xbox_path || !xbox_translate_path(xbox_path, host_path, MAX_PATH)) {
+        xbox_path_intent(0);
         return STATUS_OBJECT_PATH_NOT_FOUND;
+    }
+    xbox_path_intent(0);
     if (stat(host_path, &st) != 0)
         return STATUS_OBJECT_NAME_NOT_FOUND;
 

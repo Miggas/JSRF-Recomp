@@ -749,8 +749,36 @@ static int game_main(void)
             snprintf(save, sizeof save, "%s", sd);
         else
             snprintf(save, sizeof save, "%s/%s", gfull, (sd && *sd) ? sd : "savegame");
+        /* v315: as main.c (the cache drive in the game folder's "cache",
+         * read from the game folder; the partition images in a temporary
+         * folder; the old savegame folder tidied once) */
+        {
+            extern void xbox_path_layout(const char *cache_dir, const char *device_dir, int cache_from_game);
+            const char *cd = getenv("RECOMP_CACHE_DIR"), *dd = getenv("RECOMP_DEVICE_DIR");
+            const char *cg = getenv("RECOMP_CACHE_FROM_GAME"), *rt = getenv("XDG_RUNTIME_DIR");
+            char cache[PATH_MAX + 32], dev[PATH_MAX + 32];
+            if (cd && *cd && cd[0] == '/')
+                snprintf(cache, sizeof cache, "%s", cd);
+            else
+                snprintf(cache, sizeof cache, "%s/%s", gfull, (cd && *cd) ? cd : "cache");
+            if (dd && *dd)
+                snprintf(dev, sizeof dev, "%s", dd);
+            else if (rt && *rt)
+                snprintf(dev, sizeof dev, "%s/jsrf-recomp-devices", rt);
+            else
+                snprintf(dev, sizeof dev, "/tmp/jsrf-recomp-devices-%u", (unsigned)getuid());
+            xbox_path_layout(cache, dev, !(cg && cg[0] == '0'));
+            fprintf(stderr, "[CONFIG] cache drive in %s (%s), partition devices in %s\n", cache,
+                    (cg && cg[0] == '0') ? "game files copied into it, RECOMP_CACHE_FROM_GAME=0"
+                                         : "game files read from the game folder",
+                    dev);
+        }
         fprintf(stderr, "[CONFIG] saves in %s\n", save);
         xbox_path_init(gfull, save);
+        {
+            extern void xbox_path_tidy_old(void);
+            xbox_path_tidy_old();
+        }
     }
     xbox_kernel_bridge_init();
     g_esp = XBOX_STACK_TOP;
