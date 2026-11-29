@@ -262,7 +262,7 @@ override the file.
 | `RECOMP_LETTERBOX=0` | No black bars in cutscenes. |
 | `RECOMP_BOOST_EFFECT=original` | The game's own boost trails instead of the new boost effect (a blur, clear around your character). |
 | `RECOMP_SUN=0` | The game's own sun glow (never hidden by buildings) instead of the new sun. |
-| `RECOMP_LENS_FLARE=0` | No lens flare from the sun. `RECOMP_LENS_FLARE_STRENGTH` makes it stronger or fainter (default `1`). |
+| `RECOMP_LENS_FLARE=0` | No lens flare from the sun. `RECOMP_LENS_FLARE_STRENGTH` makes it stronger or fainter (default `2`). |
 | `RECOMP_BOOST_STRENGTH=0.55` | Strength of the new boost effect, `0.1` to `1`. |
 | `RECOMP_EARLY_TESTRUNS=story` | Early Test Runs: Roboy's test runs open as you finish each area's chapter (`story`) or by graffiti souls only (`souls`), instead of at the end of the story. Off by default. |
 

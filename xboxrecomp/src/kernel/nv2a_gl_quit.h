@@ -329,7 +329,7 @@ static void present_overlay_f(int cw, int ch, int flip)
             int i;
             if (strength < 0.0f) {
                 const char *v = getenv("RECOMP_LENS_FLARE_STRENGTH");
-                strength = v ? (float)atof(v) : 1.0f;
+                strength = v ? (float)atof(v) : 2.0f;   /* v316b: 2 by default */
                 if (strength < 0.0f) strength = 0.0f;
             }
             if (!(k > 0.2 && k <= 1.0)) k = 1.0;
