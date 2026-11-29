@@ -40,7 +40,7 @@ An edited file is changed in place in the game folder. Before its first change, 
 
 **Restore all** (top right) puts back the original of every modded file in `mod_backups/`, and the game's cached copies, after asking once more.
 
-**Sounds** (the Sounds tab, and any file with sounds in it): each sound's length and rate, its waveform, **Play**, **Export WAV** (into `sound_edits/` in `modTool files`), **Export all**, and **Import WAV** (the exported file, or drop any WAV on the window). An imported WAV can be any length, rate or channel count: it's made the game's rate and channels and its format (Xbox ADPCM or PCM), and the file around it is rebuilt to fit. The original is kept in `mod_backups/` as for textures.
+**Sounds** (the Sounds tab, and any file with sounds in it): each sound's length and rate, its waveform (click on it, or drag and let go, to play from there, like a media player's seek bar; m29x), **Play**, **Export WAV** (into `sound_edits/` in `modTool files`), **Export all**, and **Import WAV** (the exported file, or drop any WAV on the window). An imported WAV can be any length, rate or channel count: it's made the game's rate and channels and its format (Xbox ADPCM or PCM), and the file around it is rebuilt to fit. The original is kept in `mod_backups/` as for textures.
 
 **Music** (m14): the `.adx` files in `Media/Z_ADX` are in the Sounds tab too: **Music** (BGM), **Ambience** (Env) and **DJ (Professor K)**. They play, export and import like the other sounds. An imported song can be any length: it's encoded as ADX at the original's rate and channels. A song that loops in the game (the green lines on its waveform) loops the whole new song. Encrypted ADX files aren't read (JSRF's aren't).
 

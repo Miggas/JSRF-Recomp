@@ -59,7 +59,7 @@
 #include <sys/stat.h>
 #include "util.h"
 
-#define MODTOOL_VERSION "m29w"
+#define MODTOOL_VERSION "m29x"
 
 /* ---- the files ---- */
 
@@ -1369,13 +1369,22 @@ static void show_sound(int k)
     }
 }
 
-static void play_sound(void)
+/* m29x: play from a frame, like a media player's seek bar (the queue holds from there to the end,
+   so "where it's playing" is still the frames minus what's left) */
+static void play_sound_from(int from)
 {
     SDL_AudioSpec want, have;
     const JSnd *s;
-    stop_sound();
-    if (s_sel_snd < 0 || !s_snd_pcm) return;
+    if (s_sel_snd < 0 || !s_snd_pcm) { stop_sound(); return; }
     s = &s_snd.s[s_sel_snd];
+    if (from < 0) from = 0;
+    if (from >= s_snd_frames) from = s_snd_frames - 1;
+    if (s_audio) {   /* already open: swap what's queued, no gap from reopening the device */
+        SDL_ClearQueuedAudio(s_audio);
+        SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)from * s->ch, (Uint32)(s_snd_frames - from) * (Uint32)s->ch * 2);
+        SDL_PauseAudioDevice(s_audio, 0);
+        return;
+    }
     if (!SDL_WasInit(SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         snprintf(s_msg, sizeof s_msg, "No sound output: %s", SDL_GetError());
         return;
@@ -1387,9 +1396,11 @@ static void play_sound(void)
     want.samples = 1024;
     s_audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);   /* SDL converts to what the device takes */
     if (!s_audio) { snprintf(s_msg, sizeof s_msg, "No sound output: %s", SDL_GetError()); return; }
-    SDL_QueueAudio(s_audio, s_snd_pcm, (Uint32)s_snd_frames * (Uint32)s->ch * 2);
+    SDL_QueueAudio(s_audio, s_snd_pcm + (size_t)from * s->ch, (Uint32)(s_snd_frames - from) * (Uint32)s->ch * 2);
     SDL_PauseAudioDevice(s_audio, 0);
 }
+
+static void play_sound(void) { stop_sound(); play_sound_from(0); }
 
 static int sound_playing(void) { return s_audio && SDL_GetQueuedAudioSize(s_audio) > 0; }
 
@@ -2318,6 +2329,26 @@ static void draw(struct nk_context *ctx, SDL_Renderer *ren, int ww, int wh)
                         float lx1 = wb.x + wb.w * (float)sn->loop_end / (float)s_snd_frames;
                         nk_stroke_line(cv, lx0, wb.y, lx0, wb.y + wb.h, 1, nk_rgb(90, 200, 120));
                         nk_stroke_line(cv, lx1, wb.y, lx1, wb.y + wb.h, 1, nk_rgb(90, 200, 120));
+                    }
+                }
+                /* m29x: click (or drag and let go) on the waveform to play from there */
+                if (s_snd_pcm && s_snd_frames > 0) {
+                    static int seeking;
+                    const struct nk_input *in = &ctx->input;
+                    float mx = in->mouse.pos.x;
+                    if (mx < wb.x) mx = wb.x;
+                    if (mx > wb.x + wb.w) mx = wb.x + wb.w;
+                    if (nk_input_is_mouse_hovering_rect(in, wb) || seeking)
+                        nk_stroke_line(cv, mx, wb.y, mx, wb.y + wb.h, 1, nk_rgba(255, 255, 255, 90));
+                    if (nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, wb, nk_true)) seeking = 1;
+                    if (seeking && !in->mouse.buttons[NK_BUTTON_LEFT].down) {
+                        seeking = 0;
+                        play_sound_from((int)((double)s_snd_frames * (mx - wb.x) / wb.w));
+                        playing = sound_playing();
+                    }
+                    if (seeking) {   /* where it'll play from, while held */
+                        nk_stroke_line(cv, mx, wb.y, mx, wb.y + wb.h, 2, nk_rgb(255, 255, 255));
+                        playing = 0;
                     }
                 }
                 if (playing && s_snd_frames > 0) {
