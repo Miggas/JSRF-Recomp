@@ -777,7 +777,9 @@ static int game_main(void)
         xbox_path_init(gfull, save);
         {
             extern void xbox_path_tidy_old(void);
+            extern void jsrf_sun_init(void);
             xbox_path_tidy_old();
+            jsrf_sun_init();            /* v315b: RECOMP_SUN_DEBUG=1, the sun diagnostic */
         }
     }
     xbox_kernel_bridge_init();

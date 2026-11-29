@@ -1177,7 +1177,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         xbox_path_init(g_game_dir, save);
         {
             extern void xbox_path_tidy_old(void);
+            extern void jsrf_sun_init(void);
             xbox_path_tidy_old();
+            jsrf_sun_init();            /* v315b: RECOMP_SUN_DEBUG=1, the sun diagnostic */
         }
     }
 

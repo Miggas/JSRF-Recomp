@@ -38,6 +38,7 @@ extern char g_xbox_timer[24];   /* v300 */
 extern int g_xbox_timer_big;    /* v301d: the clear screen's place */
 extern char g_xbox_side_title[32], g_xbox_side_rows[5][48];   /* v301: a panel beside the list menu */
 extern char g_xbox_legend[10][40];   /* v313: photo mode's controls, top-left */
+#include "xbox_marks.h"               /* v315b: the sun diagnostic's marks */
 
 typedef RbOvVert QdVert;        /* u < 0: no texture */
 #define QD_MAX (6 * 6000)
@@ -250,8 +251,9 @@ extern char g_gl_build_msg[64];   /* v253: nv2a_render.c, while shaders are buil
 static void present_overlay_f(int cw, int ch, int flip)
 {
     int quit = xbox_QuitDialogOpen(), menu = xbox_ListMenuOpen();
+    int marks = g_xbox_nmarks > 0 && (unsigned)(GetTickCount() - g_xbox_marks_tick) < 300u;   /* v315b */
     if (!quit) s_qd_last_sel = -1;
-    if ((!quit && !menu && !g_gl_build_msg[0] && !g_xbox_note[0] && !g_xbox_timer[0] && !g_xbox_legend[0][0])
+    if ((!quit && !menu && !marks && !g_gl_build_msg[0] && !g_xbox_note[0] && !g_xbox_timer[0] && !g_xbox_legend[0][0])
             || cw <= 0 || ch <= 0) return;
     if (!s_qd_state) {
         s_qd_state = qd_setup() ? 1 : -1;
@@ -275,6 +277,40 @@ static void present_overlay_f(int cw, int ch, int flip)
         if (sel != s_qd_last_sel) { s_qd_last_sel = sel; t0 = now; }   /* a new pick starts red */
         float t = (float)((now - t0) % 1000) / 1000.0f;
         s_qd_n = 0;
+        if (marks && !menu && !quit) {
+            /* v315b: the sun diagnostic: a cross in a square at each mark,
+             * its name beside it; the stage's line at the top right */
+            static const float sh[4] = { 0.0f, 0.0f, 0.0f, 0.8f };
+            int i, n = g_xbox_nmarks > 4 ? 4 : g_xbox_nmarks;
+            for (i = 0; i < n; i++) {
+                const XboxMark *m = &g_xbox_marks[i];
+                float c[4] = { ((m->rgba >> 24) & 255) / 255.0f, ((m->rgba >> 16) & 255) / 255.0f,
+                               ((m->rgba >> 8) & 255) / 255.0f, 1.0f };
+                float x = m->x, y = m->y;
+                char l[32];
+                if (!m->on) continue;
+                qd_rect(x - 14.0f, y - 1.0f, x + 14.0f, y + 1.0f, c[0], c[1], c[2], 1.0f);
+                qd_rect(x - 1.0f, y - 14.0f, x + 1.0f, y + 14.0f, c[0], c[1], c[2], 1.0f);
+                qd_rect(x - 22.0f, y - 22.0f, x + 22.0f, y - 20.0f, c[0], c[1], c[2], 1.0f);
+                qd_rect(x - 22.0f, y + 20.0f, x + 22.0f, y + 22.0f, c[0], c[1], c[2], 1.0f);
+                qd_rect(x - 22.0f, y - 22.0f, x - 20.0f, y + 22.0f, c[0], c[1], c[2], 1.0f);
+                qd_rect(x + 20.0f, y - 22.0f, x + 22.0f, y + 22.0f, c[0], c[1], c[2], 1.0f);
+                memcpy(l, m->label, sizeof l);
+                l[31] = 0;
+                qd_text(x + 27.0f + qd_text_w(l, 1.2f) / 2 + 0.7f, y + 0.7f, 1.2f, 1.6f, 0.4f, 0.0f, l, sh);
+                qd_text(x + 27.0f + qd_text_w(l, 1.2f) / 2, y, 1.2f, 1.6f, 0.4f, 0.0f, l, c);
+            }
+            if (g_xbox_marks_title[0]) {
+                static const float white[4] = { 0.94f, 0.95f, 0.94f, 1 };
+                char t2[96];
+                float w, x1 = 630.0f + s_qx / s_qs, y0 = 10.0f - s_qy / s_qs;
+                memcpy(t2, g_xbox_marks_title, sizeof t2);
+                t2[95] = 0;
+                w = qd_text_w(t2, 1.2f) + 18.0f;
+                qd_frame(x1 - w, y0, x1, y0 + 22.0f, 1.6f, 0.9f, edge, box);
+                qd_text(x1 - w / 2 + 0.5f, y0 + 11.0f, 1.2f, 1.6f, 0.4f, 0.2f, t2, white);
+            }
+        }
         if (g_gl_build_msg[0]) {
             /* v253: "Building Shaders (xx out of yyy built)", bottom middle */
             static const float white[4] = { 0.94f, 0.95f, 0.94f, 1 };

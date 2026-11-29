@@ -186,6 +186,10 @@ static int open_reads_only(ACCESS_MASK a, ULONG disp)
                         | 0x00010000u | 0x40000000u | 0x10000000u | 0x02000000u;
     return disp == 1u /* FILE_OPEN */ && !(a & w);
 }
+/* v315b: told of each file the title opens, by its host path (UTF-8): the
+ * game's own diagnostics, such as the stage being loaded; NULL: nobody asked */
+void (*g_xbox_on_open)(const char *host_path);
+
 NTSTATUS __stdcall xbox_NtCreateFile(
     PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     PXBOX_OBJECT_ATTRIBUTES ObjectAttributes, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
@@ -279,6 +283,11 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     }
 
     *FileHandle = h;
+    if (g_xbox_on_open && !(CreateOptions & XBOX_FILE_DIRECTORY_FILE)) {   /* v315b */
+        char u[MAX_PATH * 3];
+        if (WideCharToMultiByte(CP_UTF8, 0, win_path, -1, u, (int)sizeof u, NULL, NULL) > 0)
+            g_xbox_on_open(u);
+    }
     if (xbox_path_last_overlay())              /* v315 */
         padh_add(h);
     if (IoStatusBlock) {
@@ -970,6 +979,8 @@ static int open_reads_only(ACCESS_MASK a, ULONG disp)
                         | 0x00010000u | 0x40000000u | 0x10000000u | 0x02000000u;
     return disp == 1u /* FILE_OPEN */ && !(a & w);
 }
+void (*g_xbox_on_open)(const char *host_path);   /* v315b: as on Windows */
+
 NTSTATUS __stdcall xbox_NtCreateFile(
     PHANDLE FileHandle, ACCESS_MASK DesiredAccess,
     PXBOX_OBJECT_ATTRIBUTES ObjectAttributes, PXBOX_IO_STATUS_BLOCK IoStatusBlock,
@@ -1024,6 +1035,8 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     }
 
     *FileHandle = w32_open_handle(fd, host_path);
+    if (g_xbox_on_open && !(CreateOptions & XBOX_FILE_DIRECTORY_FILE))
+        g_xbox_on_open(host_path);             /* v315b */
     if (xbox_path_last_overlay())              /* v315 */
         padh_add(*FileHandle);
     if (IoStatusBlock) {

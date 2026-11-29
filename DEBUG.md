@@ -97,6 +97,7 @@ All of these need `RECOMP_LOG=stderr.txt`. Put a `;` in front of
 | Setting | What it does |
 |---|---|
 | `RECOMP_MENU_LOG=1` | Press **F9** to log the next 1500 draws: what each one is, where it is on screen, its depth and blend state, and which game functions drew it. Used to make the menus widescreen. |
+| `RECOMP_SUN_DEBUG=1` | The sun diagnostic (v315b): marks where the stage's light direction meets the sky, the direction at the top right, `[SUN]` lines in the log. |
 | `RECOMP_GL_DRAWLOG=1` | Only the F9 draw list, without the call chains. `RECOMP_GL_DRAWLOG_N` sets how many draws (default `1500`). |
 | `RECOMP_DRAW_WHO=1` | Only the call chains of every new draw (F9 marks a point in the log). |
 | `RECOMP_WS_LOG=1` | Log widescreen decisions: which full-width layers are kept full width and which are squeezed. |

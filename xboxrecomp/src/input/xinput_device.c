@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "../kernel/xbox_marks.h"   /* v315b */
 #if !defined(_WIN32)
 #include <unistd.h>   /* _exit (v250) */
 #endif
@@ -625,6 +626,11 @@ volatile LONG g_xbox_game_held;
  * controls are listed at the window's top-left (g_xbox_legend, drawn by
  * kernel/nv2a_gl_quit.h, never in a photo). */
 char g_xbox_legend[10][40];
+/* v315b: marks over the picture (the sun diagnostic; kernel/xbox_marks.h) */
+XboxMark g_xbox_marks[4];
+volatile int g_xbox_nmarks;
+volatile unsigned g_xbox_marks_tick;
+char g_xbox_marks_title[96];
 static volatile LONG s_ph_allowed, s_ph_shots, s_ph_resets;
 static BYTE s_ph_r3[QD_IDX], s_ph_l3[QD_IDX];
 static XBOX_GAMEPAD s_ph_pad[QD_IDX];

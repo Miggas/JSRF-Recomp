@@ -507,3 +507,14 @@ int jsrf_camwall_apply(uint32_t cam, int own_line)
     }
     return 1;
 }
+
+/* v315b: tan of half the 4:3 view's width, from the camera device (the sun
+ * diagnostic projects with it); 0 while the device isn't found */
+int jsrf_cam_tan(double *t)
+{
+    double ahead, hw, hh;
+    if (!cw_view(&ahead, &hw, &hh) || !(ahead > 0.0))
+        return 0;
+    *t = hh / ahead / 0.75;
+    return 1;
+}

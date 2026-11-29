@@ -3794,6 +3794,7 @@ static int ws_span(int kind, const NvGlState *st, uint32_t maxn, float *lo, floa
  * them): the icon and the button it should sit on show up as two lines over
  * the same box. */
 static void drawlog_ff(void);   /* v313q */
+#include "xbox_marks.h"         /* v315b: the sun diagnostic's marks, in the snapshot's head */
 static void drawlog(int kind, const NvGlState *st)
 {
     static int on = -1, was;
@@ -3818,6 +3819,15 @@ static void drawlog(int kind, const NvGlState *st)
             total++;
             fprintf(stderr, "[DRAWLOG] ---- snapshot %u: kind 0=program 1=fixed 2=pre; z in zeta"
                     " units of %g; box in 640x480 ----\n", total, (double)st->zmax);
+            if (g_xbox_nmarks > 0) {    /* v315b: where the sun diagnostic's marks are, in the boxes' units */
+                double kk = nv2a_pb_ws_k();
+                int mi;
+                if (!(kk > 0.2 && kk <= 1.0)) kk = 1.0;
+                for (mi = 0; mi < g_xbox_nmarks && mi < 4; mi++)
+                    if (g_xbox_marks[mi].on)
+                        fprintf(stderr, "[DRAWLOG] mark %s at %.0f,%.0f\n", g_xbox_marks[mi].label,
+                                320.0 + ((double)g_xbox_marks[mi].x - 320.0) * kk, (double)g_xbox_marks[mi].y);
+            }
         }
         was = k;
     }

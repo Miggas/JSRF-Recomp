@@ -3288,6 +3288,7 @@ void sub_001BAF70(void)
 extern void sub_000A5070_gen(void);
 extern void sub_000A28B0_gen(void);
 int jsrf_camwall_apply(uint32_t cam, int own_line);   /* v312z: jsrf_camwall.c */
+void jsrf_sun_frame(uint32_t cam);                    /* v315b: jsrf_sun.c */
 void jsrf_photo_follow_seen(uint32_t cam);            /* v313: jsrf_photo.c */
 extern void (*g_xbox_pad_filter)(int pad, short *rx, short *ry, unsigned char lt);
 
@@ -3626,6 +3627,7 @@ void sub_000A28B0(void)
         if (mode == 3u || mode == 4u || mode == 5u || mode == 9u)
             jsrf_photo_follow_seen(cam);
     }
+    jsrf_sun_frame(cam);                /* v315b: the sun diagnostic's marks */
 }
 
 
