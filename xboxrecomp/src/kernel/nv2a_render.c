@@ -4050,19 +4050,38 @@ static void see_flush_for(uint32_t va);             /* v313v */
 static void tex_copy_from_surface(GlTex *e, const NvGlTexture *t, GlSurf *g)
 {
     see_flush_for(g->va);                      /* v313v: the held glass first */
+    /* v314: a small target (128x128 or less) is read at its own size, as on
+     * the Xbox. The game's boost bends its 128x128 picture of the scene over
+     * the screen; at the console's 128x128 that picture is soft when
+     * stretched across the screen, the haze's blur. Drawn at the renderer's
+     * scale (2x-4x) it stayed sharp: the haze came out blocky, not blurred
+     * (Miggas, against the Xbox, JSRF-PC and JSRF Unleashed). The picture is
+     * still drawn at the scale; the texture made from it is scaled down.
+     * RECOMP_GL_SMALL_TARGETS=scaled: as before. */
+    static int small_native = -1;
+    int native;
+    if (small_native < 0) {
+        const char *v = getenv("RECOMP_GL_SMALL_TARGETS");
+        small_native = !(v && v[0] == 's');
+    }
+    native = small_native && s_scale > 1 && g->w <= 128 && g->h <= 128;
     /* alloc 2: storage at the scaled size (v87); a CPU upload in between
      * re-specified it at the guest size (alloc 1) */
-    int remake = s_scale == 1 ? !e->alloc : e->alloc != 2;
+    int remake = native ? e->alloc != 1 : s_scale == 1 ? !e->alloc : e->alloc != 2;
     if (remake)
-        e->alloc = s_scale == 1 ? 1 : 2;
+        e->alloc = native || s_scale == 1 ? 1 : 2;
     /* v277: with MSAA the surface's samples are resolved first: a copy out
      * of a multisampled framebuffer may not flip or move (GL), so the
      * game's frame-as-texture effects (the boost blur, the garage previews)
      * would read nothing */
     if (s_msaa > 1)
         surf_resolve(g);
-    rb_tex_from_target(e->id, remake, t->color == 0x1E, SC(t->width), SC(t->height),
-                       s_msaa > 1 ? s_resolve_fbo : g->fbo, SC(g->h));
+    if (native)
+        rb_tex_from_target(e->id, remake, t->color == 0x1E, (int)t->width, (int)t->height,
+                           guest_res_fbo(s_msaa > 1 ? s_resolve_fbo : g->fbo, g->w, g->h), (int)g->h);
+    else
+        rb_tex_from_target(e->id, remake, t->color == 0x1E, SC(t->width), SC(t->height),
+                           s_msaa > 1 ? s_resolve_fbo : g->fbo, SC(g->h));
     e->from_gpu = 1;
     e->src_fbo = g->fbo;
     e->src_draws = g->draws;
