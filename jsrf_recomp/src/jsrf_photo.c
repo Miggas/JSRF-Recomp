@@ -1,5 +1,5 @@
 /*
- * jsrf_photo.c -- v313: photo mode (Idea by Miggas; the game's holds and the
+ * jsrf_photo.c -- v313: photo mode (the game's holds and the
  * camera's draw as JSRF-PC's photo mode found them, spriteice/JSRF-PC: its
  * findings, our own code).
  *
@@ -15,7 +15,7 @@
  *     goes on, each object drawn by that hold's draw (v313c: as the game
  *     draws a held frame; v313 lowered the hold for the frame's draw, every
  *     object drawn as in play, and the skates' trail, built from the camera
- *     of the moment it was last updated, followed the flying camera -- Miggas:
+ *     of the moment it was last updated, followed the flying camera
  *     drawn the game's way only the trail goes; RECOMP_PHOTO_HELD_DRAW=0 for
  *     v313's way).
  *   - The camera flies: the camera's draw (sub_000A2960) builds the view
@@ -246,7 +246,7 @@ void jsrf_photo_place(uint32_t cam)
     MEMF(cam + CAM_DISTANCE) = 100.0f;  /* the skater drawn whole */
 }
 
-/* ── v313i: the Yaris bounce (Idea by Miggas: the skater "dances" like the
+/* ── v313i: the Yaris bounce (the skater "dances" like the
  * Bouncing Yaris meme's car). Back on its own, let go (v313o; L3 before),
  * turns it on or off
  * (xbox_DanceTake). Only the frame's draw sees it: for the draw, every place
@@ -257,7 +257,7 @@ void jsrf_photo_place(uint32_t cam)
  * places were found, and what else near the skater might be the one the
  * draw reads, should these not be it. RECOMP_DANCE_HEIGHT (units, 3) and
  * RECOMP_DANCE_BPM (beats a minute, 125: one bounce a beat).
- * v313j: the stretch (Miggas: tall and thin, then short and wide, easing
+ * v313j: the stretch (tall and thin, then short and wide, easing
  * between): the skater's turn (three unit rows square to each other, the
  * position after them) scaled for the draw too; the hop 0 unless
  * RECOMP_DANCE_HEIGHT is set; RECOMP_DANCE_STRETCH (0.3: 30% taller at
@@ -479,7 +479,7 @@ static void dn_before(void)
     ph -= floorf(ph);
     up = dn_height * sinf(ph * 3.14159265f);
     /* v313j: tall and thin, then short and wide, easing from one to the other
-     * (Miggas): tall at the middle of a beat, wide at its start; the width
+     *: tall at the middle of a beat, wide at its start; the width
      * the other way, so it looks the same size.
      * v313m: the body is stretched in the game's matrix stack as it is drawn
      * (sub_001BB330 below). The parts drawn from matrices the skater keeps
@@ -492,7 +492,7 @@ static void dn_before(void)
         int wp, i, rr;
         dn_sy = 1.0f - dn_stretch * cosf(ph * 2.0f * 3.14159265f);
         dn_sw = 1.0f / sqrtf(dn_sy);
-        if (dn_sy < 1.0f) dn_sw = 1.0f + (dn_sw - 1.0f) * dn_widen;   /* v313n (Miggas): wider when short */
+        if (dn_sy < 1.0f) dn_sw = 1.0f + (dn_sw - 1.0f) * dn_widen;   /* v313n: wider when short */
         memcpy(feet, (const float *)XBOX_PTR(who + DN_POS), sizeof feet);
         dn_nm = dn_find_turns(who, dn_mat, dn_mst, DN_MMAX, &wp);
         if (wp) dn_nm = 0;                  /* rows before the position: not the parts' */

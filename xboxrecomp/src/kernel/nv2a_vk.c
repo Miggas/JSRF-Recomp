@@ -1,7 +1,7 @@
 /* Vulkan renderer, step 1: the probe; step 2: the shader mirror (see
  * nv2a_vk.h).
  *
- * Why Vulkan (Miggas, a player's log): on an RX 9060 XT with AMD's newest
+ * Why Vulkan (a player's log): on an RX 9060 XT with AMD's newest
  * driver, OpenGL compiles each of the renderer's shaders in 0.3-0.4 s, and
  * loading a saved one costs as much (RECOMP_GL_NO_SHADER_CACHE=1 changed
  * nothing), so the title stays black for ~9 s while its 19 shaders come in
@@ -1811,7 +1811,7 @@ static int vp_present(void *win, const uint32_t *px, VkImage src_img, uint32_t w
         /* v311g-vk12: while the window is being resized the frames go on into
          * the swapchain there is, fitted to it; a new one is made once the
          * size has held for 6 frames (each one made waits for the device:
-         * dragging the window's edge made dozens, 3.2 s of waits in Miggas's
+         * dragging the window's edge made dozens, 3.2 s of waits in a
          * vk11 log). Out of date (the driver says it can't be used): now. */
         int remake = !p->sc || p->stale;
         if (!remake && (p->req_w != cw || p->req_h != ch)) {
@@ -1989,7 +1989,7 @@ static int vp_present(void *win, const uint32_t *px, VkImage src_img, uint32_t w
         else if (r == VK_SUBOPTIMAL_KHR) {
             /* vk12b: shown, though not as well as it could be (a size on its
              * way): a new swapchain if it goes on for 6 frames. vk12 took it
-             * for a failure and stopped showing frames (Miggas: F11 and
+             * for a failure and stopped showing frames (F11 and
              * resizing left the last frame in the window) */
             if (++p->subopt_n >= 6) { p->stale = 1; p->subopt_n = 0; }
         } else if (r != VK_SUCCESS) {

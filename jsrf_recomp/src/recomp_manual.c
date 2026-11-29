@@ -1117,9 +1117,9 @@ void sub_00025390(void)                     /* start load job (thiscall, ret 8) 
 /* v312d: the step also checks the job's time: from its start ([this+0x190],
  * the time stamp counter) to now, 15 seconds (0xE4E1C0 us) is a disc that
  * can't be read, and the game stops with JSRF_FATAL.ERR. Shaders built before
- * the start hold the game for as long as they take (17.6 s on Miggas's RX 6900
+ * the start hold the game for as long as they take (17.6 s on an RX 6900
  * XT with the driver's cache empty), during job 17: a black screen for good
- * (Reported by Miggas). Time the game was held moves the job's start on by
+ *. Time the game was held moves the job's start on by
  * as much (g_xbox_held_tsc, kernel_hal.c); the quit window's too. */
 extern volatile uint64_t g_xbox_held_tsc;
 
@@ -1452,8 +1452,7 @@ static void adx_timing(int skipped)
  * position stands still while the server, on the vsync thread, kept
  * running and counting: after about 5 seconds CRI's ADXT took the stalled
  * stream for an error and stopped it, and the music stayed off until the
- * next stage (sound effects, not streamed, were fine; Reported by
- * Miggas). Held, the server waits with everything else. */
+ * next stage (sound effects, not streamed, were fine). Held, the server waits with everything else. */
 extern volatile LONG g_xbox_game_held;
 void sub_00141F10(void)
 {
@@ -1687,7 +1686,7 @@ static void boot_ws_hold(uint32_t handler)
     }
     /* v225: graffiti select is a 3D scene that goes on past the 4:3 edges:
      * shown wide as it is, no side fill (the fill smeared the scene's edge
-     * pixels out to the sides, Miggas) */
+     * pixels out to the sides) */
     if (on && handler == 0x0007CFE0u && !jsrf_MenuHold43())
         jsrf_RowFillOff();
     /* v207c: these two are menu screens for the renderer's depth too (the
@@ -2146,7 +2145,7 @@ void sub_001A2E2E(void)
  *
  * wrap_dsound.py rewrites the 27 sites to recomp_rcpss_at / recomp_rsqrtss_at
  * with a site number. Settings:
- *   default (v312m, Miggas): Pentium III values at every site, as RECOMP_SSE=p3
+ *   default (v312m): Pentium III values at every site, as RECOMP_SSE=p3
  *   (v127..v312l: at site 4, sub_0014C410, only: RECOMP_SSE_ONLY_SITES=4)
  *   RECOMP_SSE=p3 | host | exact  every site    (RECOMP_SSE_EXACT=1 = exact)
  *   RECOMP_SSE_EXACT_SITES=3,7,20   these sites exact, the rest per RECOMP_SSE
@@ -2184,7 +2183,7 @@ static void sse_setup(void)
     /* v127..v312l default (no RECOMP_SSE*): console values at site 4 only
      * (sub_0014C410, the one the brake sparks need), exact everywhere else
      * (v125's host values at every site had broken geometry on AMD). v312m
-     * (Miggas): the console's values at every site, as RECOMP_SSE=p3, are
+     *: the console's values at every site, as RECOMP_SSE=p3, are
      * the default; RECOMP_SSE_ONLY_SITES=4 gives the old one. */
     for (i = 0; i < SSE_SITES; i++) s_sse_mode[i] = (signed char)(on ? SSE_EXACT : d);
     if (on) sse_list(on, d == SSE_EXACT ? SSE_P3 : d);
@@ -2452,7 +2451,7 @@ extern void sub_0006A970_gen(void);
 static double s_area_radius;
 /* v201c: RECOMP_DRAW_AREAS=hops<N> (hops2 by default for "hops"): the
  * game's own set, widened N times by the visible lists of the areas in it.
- * Idea by Miggas: Dogenzaka Hill loops, downhill all the way, with the same
+ * Dogenzaka Hill loops, downhill all the way, with the same
  * stretch of city built at both ends; the game only ever draws the end
  * you are at. "all" draws both, the "copy in the sky". Steps through the
  * lists reach far without crossing to the other end of a loop. */
@@ -2514,8 +2513,7 @@ static int s_area_picker_mode;            /* 1 skips, 2 adds */
 /* "a,b,c" for every map, or per map "ID:a,b,c;ID:d,e", as for the skips:
  * sets the bits of the entries for map `id` (areas below n) */
 /* v242: an entry that is only a map ID ("EE7A", four hex digits; area
- * numbers are at most three) stands for every area of that map. *Idea by
- * Miggas.* */
+ * numbers are at most three) stands for every area of that map. */
 static int areas_whole_map(const char *sk, const char *end, uint32_t id)
 {
     char buf[8];
@@ -3000,7 +2998,7 @@ void sub_00150890(void)
  * once): the renderer keeps v237's "additive layers don't write depth" to
  * the map (the Skyscraper District's light pillars). The graffiti souls and
  * the secret tapes draw additively too, outside the passes, and need their
- * depth writes: without them they came out black (Miggas). */
+ * depth writes: without them they came out black. */
 static void map_pass_mark(int start)
 {
     uint32_t zb = MEM32(0x19E2E8u);
@@ -3083,7 +3081,7 @@ AREA_PASS(sub_0006BA80, 4)
 AREA_PASS(sub_0006C360, 8)
 
 /* v239b: the stage's light pillars are drawn by sub_0006A7C0, a fifth pass
- * the stage task (0x74CF9) runs after the four map passes (Miggas's run:
+ * the stage task (0x74CF9) runs after the four map passes (
  * the 492-index additive beams come from 0x6A893): it is the map's too */
 extern void sub_0006A7C0_gen(void);
 void sub_0006A7C0(void)
@@ -3262,7 +3260,7 @@ void sub_001BAF70(void)
  *
  * Players asked for it after the Reddit post; the way it works is JuMatt's
  * JetSetRadioFuture-Unleashed's (its port/recomp_manual.c, "the camera on
- * the right stick"), the behaviour Miggas's. Parts of this section are
+ * the right stick"), the behaviour this project's. Parts of this section are
  * adapted from that code: Copyright (c) 2026 sp00nz, MIT licence -- the
  * full notice is in NOTICE at the root of this repository.
  *
@@ -3275,7 +3273,7 @@ void sub_001BAF70(void)
  * camera moves exactly as it always did (if something else moved the eye in
  * between -- an event placing the camera -- the turn is dropped).
  *
- * Miggas's behaviour: the right stick turns the camera, moving or standing
+ * This project's behaviour: the right stick turns the camera, moving or standing
  * still (the game doesn't see it, so its first-person look is not used;
  * v265b, v265 left the stick to it standing still). Let go while moving,
  * the view stays where it was turned and only its height eases back (v306;
@@ -3421,7 +3419,7 @@ static void rcam_apply(uint32_t cam)
     }
 
     /* v265c: setting off from standing still, a turn left from then eases
-     * back at once (no second's wait). v266f (Miggas): only up / down does.
+     * back at once (no second's wait). v266f: only up / down does.
      * Left / right: the view looks the way the skater goes -- the turn is
      * the gap between his direction of travel and the game's camera, which
      * closes as the game's camera swings round behind him, so the view
@@ -3453,7 +3451,7 @@ static void rcam_apply(uint32_t cam)
         s_rcam.follow_t = 0.0f;
         s_rcam.commit = 0;
     } else if (moving) {
-        /* v306 (Miggas): the stick let go while moving -- the view stops
+        /* v306: the stick let go while moving -- the view stops
          * where it is. The left / right turn is handed to the game's camera
          * at once (as when setting off, v266i), so it follows the skater from
          * there; kept on top of it for the second's wait, the view went on
@@ -3477,7 +3475,7 @@ static void rcam_apply(uint32_t cam)
                  * the skater's way (0.2 s); the turn is that minus the game's
                  * camera, worked out again each frame. v266g eased the turn
                  * itself, so while the game's camera swung round (up to 5
-                 * degrees a frame, Miggas's log) the view swung with it and
+                 * degrees a frame) the view swung with it and
                  * the skater, steered by the view, curved off to the side. */
                 float way = atan2f(s_rcam.mvx, s_rcam.mvz), camd = atan2f(gt[0] - ge[0], gt[2] - ge[2]), d;
                 if (!s_rcam.have_view) { s_rcam.view = camd + s_rcam.yaw; s_rcam.have_view = 1; }
@@ -3502,7 +3500,7 @@ static void rcam_apply(uint32_t cam)
             /* v266j: just after setting off, up / down in about 0.3 s (e-fold
              * 0.1 s), and the left / right not eased on the frame it is
              * handed over: that frame's easing (7 degrees of 177 in
-             * Miggas's run) was the snap, and the extra turn after it */
+             * the run) was the snap, and the extra turn after it */
             float k = expf(-dt / RCAM_TAU), kp = s_rcam.setoff_t > 0.0f ? expf(-dt / 0.1f) : k;
             if (s_rcam.follow_t <= 0.0f && !s_rcam.commit) s_rcam.yaw *= k;
             s_rcam.pitch *= kp;
@@ -3640,7 +3638,7 @@ void sub_000A28B0(void)
  * sub_0001E8C0 on itself, which records it as seen, frees its actors,
  * animations and voice and lets the mission carry on. (Its code also has a
  * skip with A / START for an event marked in a bit list at 0x1EFFB0 --
- * sub_0003A8C0 -- but in the released game that never happens: Miggas.) Here, after the event's own update, if
+ * sub_0003A8C0 -- but in the released game that never happens.) Here, after the event's own update, if
  * START has been held for 2 s (let go at least once since the event began,
  * so a START held from before does not skip it), the same sub_0001E8C0 is
  * called, as the game itself would. Nothing else is changed: not the
@@ -3716,7 +3714,7 @@ void sub_00023790(void)
     if (!xbox_PadStartHeld()) { s_armed = 1; s_begin = 0; return; }
     if (!s_armed || s_fired) return;
     if (!s_begin) { s_begin = now; return; }
-    if (now - s_begin < 1333) return;         /* v267d: 2/3 of 2 s (Miggas) */
+    if (now - s_begin < 1333) return;         /* v267d: 2/3 of 2 s */
     s_fired = 1;
     fprintf(stderr, "[SKIP] START held 1.3 s: event %u skipped\n", MEM32(actor + 0x8C));
     call_event_end(actor);
@@ -3828,10 +3826,10 @@ static void snd_log(const char *what, uint32_t mgr, uint32_t bank, uint32_t ch, 
  * voice. Played once, it then runs for the whole visit: on the Xbox it is
  * only heard near the signs, here DirectSound's fade stops at -12 dB
  * (rolloff 0.2, min 5, max 80) and it was heard everywhere -- but only on
- * the first entry from a save (Miggas): on re-entry the listener is still
+ * the first entry from a save: on re-entry the listener is still
  * at 0,0,0 when the cues are played, 3339 away, past the game's cut-off,
  * so it never starts. v203c stopped it once far away, and it never came
- * back (Miggas): nothing plays it again.
+ * back: nothing plays it again.
  *
  * Now the positions every sign queues for such a sound are kept, and each
  * frame of the sound manager (sub_00118610) plays the loop at the nearest
@@ -4059,14 +4057,14 @@ void sub_001192E0(void)
  * so when the last of one of them was freed the bank went with it while
  * the other still used it: after the chapter 7 garage, where both are
  * loaded, Yoyo had no voice for the rest of the stage, every play of bank
- * 19 failing (Miggas's NTSC-U and PAL logs; Reported by Miggas). A voice
+ * 19 failing (the NTSC-U and PAL logs). A voice
  * bank released by the player frees is now kept while another character
  * still held by the loader speaks from it (the game's own table, so the
  * PAL release, where nobody shares, is unchanged). The two frees: the
  * player's (0x329F7, loader in ebp) and the other characters' (0x337A4,
  * loader in ebx); v298 only covered the first, and the garage's
  * characters go through the second. */
-/* v313d: NT 3000's own voice in every release (Idea by Miggas). PAL's
+/* v313d: NT 3000's own voice in every release. PAL's
  * YoyoB (NT 3000) speaks from bank 38, pv_yoyob.dat: Yoyo's lines with the
  * slightly robotic voice NT 3000 is meant to have. The file is on every
  * disc, but the NTSC releases (US, Japan, the Sega GT 2002 combo) give YoyoB
@@ -4078,7 +4076,7 @@ void sub_001192E0(void)
  * file in both voice lists (0x2227D0, 0x2228B4: a pointer to each bank's
  * file name) is renamed pv_yoyob.dat in place (the same length) and YoyoB's
  * entry in the character -> voice bank table (0x1EE6B8, character 7) is set
- * to 38, as in PAL. Always on (v313e, Miggas: the fix shouldn't be turned off). */
+ * to 38, as in PAL. Always on (v313e: the fix shouldn't be turned off). */
 static void nt3000_name(uint32_t list, const char *was)
 {
     uint32_t p = MEM32(list + 38u * 4u);
@@ -4103,7 +4101,7 @@ void jsrf_nt3000_voice(void)
      * it escaped the game's rule that holds back the characters' lines
      * (preset flag 2) while the mission event object (the action manager's
      * slot 0x12AC) is up: in such a select NT 3000 spoke and nobody else
-     * did (a tester's chapter 8 save, reported through Miggas). */
+     * did (a tester's chapter 8 save, reported). */
     if (MEM32(0x00224ED8u + 19u * 4u))
         MEM32(0x00224ED8u + 38u * 4u) = MEM32(0x00224ED8u + 19u * 4u);
     fprintf(stderr, "[VOICE] NT 3000 speaks from bank 38, pv_yoyob.dat, as in the PAL release\n");
@@ -4138,7 +4136,7 @@ void sub_00118A60(void)
 }
 
 /* ── v233: draw distance of the street objects (RECOMP_OBJ_DRAW_DIST) ──────
- * Found from Miggas's F9 runs at Chuo Street's tanks (far: gone; middle:
+ * Found from the F9 runs at Chuo Street's tanks (far: gone; middle:
  * fading in; near: drawn): the tank is drawn by sub_000EDF40, which first
  * asks sub_000C1340 (stdcall, 5 arguments) how to show it. That compares
  * the object's distance (pos[2], the second argument) against three of its
@@ -4176,7 +4174,7 @@ void sub_000C1340(void)
     sub_000C1340_gen();
 }
 
-/* ── v312l: the draw distance of the rest of the street (Idea by Miggas) ──
+/* ── v312l: the draw distance of the rest of the street ──
  * The other gates the game decides by whether to draw a thing, found by
  * JSRF-PC (spriteice/JSRF-PC, its port/draw_distance.h and recomp_manual.c;
  * the findings only, this is our own code): each compares the thing's depth
@@ -4279,7 +4277,7 @@ void sub_000C29C0(void)
  * files are picked by (0 Japanese, 1 English, ... -- tex_Jpn.dat /
  * tex_Eng.dat) in one variable that nothing sets: the US releases' starts at
  * 1 (English), the Japanese release's at 0. Every release has both sets of
- * files (Miggas: the Asian Sega GT 2002 + JSRF disc has English and
+ * files (the Asian Sega GT 2002 + JSRF disc has English and
  * Japanese). RECOMP_LANGUAGE=japanese or english sets it before the game
  * starts. The addresses are written as (page << 12) | offset so the
  * per-release copy of this file (tools/translate_release.py) leaves them be:

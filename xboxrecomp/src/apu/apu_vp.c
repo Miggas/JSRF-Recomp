@@ -656,7 +656,7 @@ uint64_t mcpx_apu_vp_read(void *opaque, hwaddr addr, unsigned int size)
          * 7 words a voice for a multi-voice buffer: (free >> 2) >= 7 * voices
          * (sub_001A3E58, JSRF). 0x80 is 32 words, so a buffer of 5 or more
          * voices waited forever: the game froze in DSOUND Play (a report in
-         * the fight with Hayashi's Terror Drone, *reported by Miggas*). Every
+         * the fight with Hayashi's Terror Drone). Every
          * wait on this register is "at least n", none "exactly empty". */
         return 0x800;
     default:

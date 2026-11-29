@@ -23,7 +23,7 @@ void (*g_xbox_path_hook)(const char *xbox_path) = NULL;
 
 
 /* ── v315: the cache drive and the partition devices, placed by the title ──
- * (Idea by Miggas.) xbox_path_layout(), called before xbox_path_init(), can
+ * xbox_path_layout(), called before xbox_path_init(), can
  *  - put the cache drive (Z:, partitions 3-5) in a folder of its own instead
  *    of <save_dir>/Cache;
  *  - put the partition devices' image files somewhere else than save_dir

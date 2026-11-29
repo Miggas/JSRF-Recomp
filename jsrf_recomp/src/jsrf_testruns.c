@@ -1,5 +1,5 @@
 /*
- * jsrf_testruns.c -- v311: Early Test Runs (Idea by Miggas; the idea from
+ * jsrf_testruns.c -- v311: Early Test Runs (the idea from
  * mstan's JSRFRecomp, no code taken).
  *
  * Roboy's Test Run menu is built by sub_000756E0 (thiscall on the menu,
@@ -17,7 +17,7 @@
  * Now, before chapter 9, the menu is built as if it were chapter 9 (the
  * chapter getter says 9 to it alone), then each test run stays available
  * only if its area's rule is met as well as its souls: a chapter finished
- * (Miggas's list: 99th Street after chapter 2, ...) and, for some, a battle
+ * (The list: 99th Street after chapter 2, ...) and, for some, a battle
  * won (a save flag). Areas with no rule wait for the end of the story as
  * before. The lists' and the menu's marks follow.
  *
@@ -65,7 +65,7 @@ static int env_on(const char *name, int def)
     return e && e[0] ? e[0] != '0' : def;
 }
 
-/* v311d: RECOMP_EARLY_TESTRUNS (Miggas): story (the rules below), souls
+/* v311d: RECOMP_EARLY_TESTRUNS: story (the rules below), souls
  * (every test run once its souls are collected, any chapter), off (the
  * default since v311e, or 0: as the game, the end of the story first) */
 enum { TR_OFF, TR_STORY, TR_SOULS };
@@ -76,7 +76,7 @@ static int tr_mode(void)
         const char *e = getenv("RECOMP_EARLY_TESTRUNS");
         if (e && (!strcmp(e, "1") || !strcmp(e, "story"))) m = TR_STORY;
         else if (e && !strcmp(e, "souls")) m = TR_SOULS;
-        else m = TR_OFF;                       /* v311e: off by default (Miggas) */
+        else m = TR_OFF;                       /* v311e: off by default */
         fprintf(stderr, "[TESTRUNS] early test runs: %s (RECOMP_EARLY_TESTRUNS)\n",
                 m == TR_STORY ? "story (by chapter, battles and souls)" : m == TR_SOULS ? "souls only" : "off");
     }
@@ -95,7 +95,7 @@ static int s_nrules = -1;
  * translator doesn't take it for an address */
 #define GLOBAL_SET(i) ((1u << 19) | ((uint32_t)(i) << 3) | 2u)
 
-/* v311c: Miggas's rules, by the areas' order (v311's log and the menu):
+/* v311c: the rules, by the areas' order (v311's log and the menu):
  * 0 Shibuya Terminal, 1 Chuo Street, 2 Dogenzaka Hill, 3 Hikage Street,
  * 4 Rokkaku-dai Heights, 5 Tokyo Underground Sewage Facility, 6 Kibogaoka
  * Hill, 7 The Bottom Point of the Sewage Facility, 8 The Fortified
@@ -195,7 +195,7 @@ static void log_flagword(uint32_t w, uint32_t op, int list, void *ctx)
 static void log_once(uint32_t ch)
 {
     static int done;
-    static const unsigned battles[3] = { 721, 726, 756 };   /* Miggas: the chapter 7 rival battles */
+    static const unsigned battles[3] = { 721, 726, 756 };   /* the chapter 7 rival battles */
     int i;
     if (done) return;
     done = 1;
@@ -240,7 +240,7 @@ void sub_000756E0(void)
      * run (Jet Graffiti, Jet Tech, Jet Dash, Jet Flag) are the Test Run
      * menu's own entries ([this+0xCC] +8, +0x18, +0x28, +0x38), which the
      * build clears first and sets from the souls: each now from its open
-     * rows (Miggas: Jet Dash, none of it open, chosen froze the game).
+     * rows (Jet Dash, none of it open, chosen froze the game).
      * (v311 to v311f wrote the four into Roboy's buttons instead.) */
     uint32_t tr_before = 0;
     marks = MEM32(menu + 0xB4u);

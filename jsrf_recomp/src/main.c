@@ -1144,7 +1144,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
             snprintf(save, sizeof save, "%s", sd);
         else
             snprintf(save, sizeof save, "%s\\%s", gfull, (sd && *sd) ? sd : "savegame");
-        /* v315 (Idea by Miggas): JSRF's saves are in UDATA in the game
+        /* v315: JSRF's saves are in UDATA in the game
          * folder (partition 1), so save_dir held only the cache drive and
          * the partition images. The cache drive is now the game folder's
          * "cache" (RECOMP_CACHE_DIR), and its reads of files the game folder

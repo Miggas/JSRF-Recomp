@@ -1,6 +1,6 @@
 """NiseJSRF Recomp edit: the V, X and K of NiseJSRF (Yoyo, dafont.com,
 "100% Free"), capitals and lowercase, redrawn so they no longer look like U
-and H (Miggas' pick of three: "option 2", diagonal arms, the X and K keeping
+and H (picked from three: "option 2", diagonal arms, the X and K keeping
 the font's middle bar; the V a straight left stroke and a diagonal).
 usage: python3 nisejsrf_edit.py <NiseJSRF.ttf> <out.ttf>
 then make nisejsrf_ttf.h from the output (the bytes as a C array)."""

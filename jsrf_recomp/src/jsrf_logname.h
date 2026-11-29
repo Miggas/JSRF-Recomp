@@ -1,5 +1,5 @@
 /* vk12e: the log's file name says which renderer drew and when the game
- * started (Idea by Miggas): RECOMP_LOG=stderr.txt writes
+ * started: RECOMP_LOG=stderr.txt writes
  * stderr_vk_2026-11-18_21-45-00.txt (or _gl_, _glvk_, _sw_), so runs on
  * OpenGL and Vulkan no longer overwrite each other. RECOMP_LOG_PLAIN=1 keeps
  * the name as given. The renderer comes from RECOMP_RENDERER, read the way

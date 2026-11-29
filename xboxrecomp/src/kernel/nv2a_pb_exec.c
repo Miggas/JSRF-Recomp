@@ -2888,7 +2888,7 @@ static int gl_state(NvGlState *st)
      * factor of ONE: glows, light beams) don't write depth. The Skyscraper
      * District's light pillars write it, so the chain-link floor drawn after
      * them is missing wherever a pillar is in front of it (on xemu and the
-     * Xbox too; Miggas). Light added over the scene hides nothing on its
+     * Xbox too). Light added over the scene hides nothing on its
      * own. (ZERO, ONE -- colour left alone -- is a depth-only pass and keeps
  * its writes.) RECOMP_GL_ADDITIVE_DEPTH=1 keeps the game's depth writes. */
     if (st->blend_enable && st->blend_dfactor == 1 && st->blend_sfactor != 0 && st->depth_mask
@@ -2924,14 +2924,14 @@ static int gl_state(NvGlState *st)
      * select) depth is stored over the whole range (bg_far 2; nv2a_render.c).
      * The graffiti menu's buttons and icons are small 3D models, an icon
      * 1-4 steps of 24-bit depth in front of its button (RECOMP_GL_DRAWLOG,
-     * Miggas's run); the near band stores 1 - z/2, and half a step is below
+     * the run); the near band stores 1 - z/2, and half a step is below
      * what a float holds between 0.5 and 1, so icon and button tied and
      * the one drawn last won: the selected icon, and the third, missing.
      * RECOMP_GL_MENU_DEPTH=0 turns it off. v209c: for the parts marked to
      * be stretched too -- v209 left them out (this was the backdrop test's
      * else), so the map screen's stretched background was drawn with the
      * gameplay depth and came out in front of the 3D map and the buttons,
-     * which had the menu's (Miggas). */
+     * which had the menu's. */
     if (!st->bg_far) {
         static int menu_on = -1, was = -1;
         int now;
@@ -3013,18 +3013,18 @@ static float ws_cut_for(int kind, const NvGlState *st);                 /* v217c
 /* v227: four marks, the stronger deciding: a menu's own screen function
  * (5e7: fill; 2e8: its own sides, no fill) over the screens around it (2e7:
  * the menu frame start, fill; 2e9: graffiti select's 3D scene, no fill --
- * which the garage's graffiti menu is drawn inside of, Miggas). v228: 1e8,
+ * which the garage's graffiti menu is drawn inside of). v228: 1e8,
  * graffiti select's 3D scene drawn in this frame: no fill, over all but the
  * map's kind (the graffiti menu's function also runs under the scene). */
 static int s_fill_mark, s_fill_off, s_fill_strong, s_fill_weak_off, s_fill_scene;
 /* v228b: the scene mark only counts when the scene function drew something
  * between its start and end marks (it also runs under the garage's
- * graffiti menu, Miggas) */
+ * graffiti menu) */
 static int s_scene_open, s_scene_draws, s_frame_draws;
 /* v229: and a menu's own fill counts, inside graffiti select (the boot
  * task's state the garage's graffiti menu also runs in), only when the menu
  * drew most of the frame: the create and edit screens draw their 3D scene
- * from other functions while the menu's function still runs (Miggas) */
+ * from other functions while the menu's function still runs */
 static int s_menu_open, s_menu_draws;
 static int s_hud_on, s_hud_corner;          /* v312k: the HUD's scale (ws_fill_mark) */
 static float s_hud_s = 1.0f;
@@ -3790,7 +3790,7 @@ static int ws_span(int kind, const NvGlState *st, uint32_t maxn, float *lo, floa
  * vertices, texture), where (screen box), its depth (z min..max in the
  * zeta's range, w min..max), and the depth state (test, function, write,
  * z-bias), stencil, blend and alpha test. For the graffiti menu's missing
- * icons (Miggas's idea: find the menu's draws and see which one hides
+ * icons (find the menu's draws and see which one hides
  * them): the icon and the button it should sit on show up as two lines over
  * the same box. */
 static void drawlog_ff(void);   /* v313q */
@@ -3875,7 +3875,7 @@ static void drawlog(int kind, const NvGlState *st)
 #define WS_ADDR(a) ((a) & 0x0FFFFFFFu)
 static struct { uint32_t base, bytes; int screen; uint32_t w, h; ULONGLONG last; } s_ws_rt[WS_RT_N];
 /* v240: after a while of play the graffiti in graffiti select came out
- * squeezed again and the stretching floors came back (Miggas). Two ways a
+ * squeezed again and the stretching floors came back. Two ways a
  * remembered target went stale:
  *  - a 1024x1024 graffiti target shown across the screen (the editor's
  *    canvas) was marked a copy of the screen, and everything drawn into it
@@ -3888,7 +3888,7 @@ static struct { uint32_t base, bytes; int screen; uint32_t w, h; ULONGLONG last;
 #define WS_RT_STALE_MS 3000
 static unsigned s_ws_rt_next;
 /* v206: boost's blur target. The first boost of a run flashed the stretched
- * 4:3 view for a frame (Miggas): the scene goes into a 512x512 target that
+ * 4:3 view for a frame: the scene goes into a 512x512 target that
  * was only known to be a copy of the screen once its paste across the
  * screen was seen, so that first frame's scene went into it unsqueezed.
  * (v205 squeezed that first paste instead: black bars, since the 256x256
@@ -3898,7 +3898,7 @@ static unsigned s_ws_rt_next;
  * sizes and drawn while the picture is 4:3). RECOMP_WS_BOOST_TARGET=0 goes
  * back to finding it at the paste. */
 /* v313y: and the 128x128 target. The boost draws the scene into the 512x512
- * one and the 128x128 one on alternate frames (Miggas's RECOMP_BOOST_LOG run:
+ * one and the 128x128 one on alternate frames (the RECOMP_BOOST_LOG run:
  * data 0038C000 512x512, 0050C000 128x128); the heat haze is a quad fixed to
  * the camera, kept full width, that bends the 128x128 picture. That picture
  * was never taken for a copy of the screen, so it held the 4:3 view, which
@@ -3997,7 +3997,7 @@ static float ws_centre(const NvGlState *st)
     cx = (float)st->clip_x + 0.5f * (float)st->clip_w;
     /* v304: 2D clipped to a box (a window clip smaller than a split view) is
      * squeezed about the screen's middle, as the box drawn around it is; the
-     * box's own middle put Professor K's text off his box (Miggas) */
+     * box's own middle put Professor K's text off his box */
     if (st->ws_box && st->ws_2d)
         cx = (float)st->sclip_x + 0.5f * (float)st->sclip_w;
     return 2.0f * cx / (float)st->width - 1.0f;
@@ -4030,7 +4030,7 @@ static float ws_k_for(int kind, const NvGlState *st, uint32_t *is_2d)
          * v226: a larger one too (graffiti select builds each graffiti in a
          * 1024x1024 target, then puts it on the walls and the big preview:
          * squeezed, every graffiti came out 3/4 wide with black at its
-         * sides, Miggas's run). Only the 640x480 screen is squeezed as such. */
+         * sides). Only the 640x480 screen is squeezed as such. */
         int t = ws_target_at(st->surf_va);
         if (t < 0 || !s_ws_rt[t].screen)
             return 1.0f;
@@ -4061,7 +4061,7 @@ static float ws_k_for(int kind, const NvGlState *st, uint32_t *is_2d)
         /* v263: the VS setup menu draws its whole art (a 1024x1024 texture)
          * across the screen with the stencil test on: taken for the shadow
          * quad it was kept full width, stretched, while the dark boxes over
-         * its panels were fitted (Miggas). On a menu whose sides are filled
+         * its panels were fitted. On a menu whose sides are filled
          * a textured stencil layer is menu art and is fitted. */
         int plain = !s_gpu.texs[0].valid
                     || (st->stencil_test && !ws_fill_peek());
@@ -4081,7 +4081,7 @@ static float ws_k_for(int kind, const NvGlState *st, uint32_t *is_2d)
          * quad overshoots by more: boost's 128x128 picture (squeezed since
          * v313y) gets the shadow-darkening quad 640 wide, 5 widths; held to
          * one width over, it was squeezed and the boost's shadows ended at the
-         * 4:3 edges (Miggas). Up to the screen's width past the edge, then. */
+         * 4:3 edges. Up to the screen's width past the edge, then. */
         if (flat_plain && W > 0.0f && W < 640.0f && over < 640.0f / W)
             over = 640.0f / W;
         /* v199: the span only decides batches that could be kept full
@@ -4106,7 +4106,7 @@ static float ws_k_for(int kind, const NvGlState *st, uint32_t *is_2d)
          * exactly -- an effect fixed to the camera (boost); menus and logos
          * are flat 2D and stay fitted */
         /* v204: the floor again (Chuo Street, the same floor from other
-         * angles, Miggas): with every corner in front of the eye it can
+         * angles): with every corner in front of the eye it can
          * still reach both edges within 5% and was kept unsqueezed. Boost's
          * quad fills the screen exactly (x 1..641), every corner at an
          * edge: so only a quad within 2% of both edges with no corner in
@@ -4202,7 +4202,7 @@ static float ws_cut_for(int kind, const NvGlState *st)
         if (!got)
             return 0.0f;    /* v231: a bigger batch: left alone (was kept off the
                              * column: the start menu's map name, 279 vertices,
-                             * was cut at the 4:3 edge at 21:9, Miggas) */
+                             * was cut at the 4:3 edge at 21:9) */
     }
     if (!s_gpu.texs[0].valid && hi <= 0.02f * W && lo >= -0.05f * W
             && s_ws_ymax <= 0.03f * H && s_ws_ymin >= -0.05f * H)
@@ -4815,7 +4815,7 @@ static struct {
 
 /* v313q: a fixed-function draw's colour inputs for the F9 draw log: the
  * lighting state, the first vertex's diffuse colour and the combiners
- * (the start menu's counter box came out black, Miggas) */
+ * (the start menu's counter box came out black) */
 static void mat4_apply(const float m[16], const float v[4], float out[4]);
 static uint32_t s_two_side;                 /* v313r: SET_TWO_SIDE_LIGHT_EN (0x17C4), for the log */
 static void drawlog_ff(void)
@@ -4934,7 +4934,7 @@ static void ff_light_vertex(uint32_t index, const float eye[4], Nv2aVshOutput *o
      * viewer: eye space (0, 0, -1). The start menu's counter box is such a
      * batch, lit by one light straight on; the old default, (0, 0, 1) in
      * model space, faced it away from that light and the box, its icons
-     * and its x's came out black (Miggas; teal on the Xbox). */
+     * and its x's came out black (teal on the Xbox). */
     if (!fetch_attr(&s_gpu.attr[2], index, nrm)) {
         n[0] = 0; n[1] = 0; n[2] = -1; n[3] = 0;
     } else {
@@ -6627,7 +6627,7 @@ int nv2a_pb_exec_indices16(const uint32_t *p, uint32_t n)
 enum { DCLS_UNKNOWN, DCLS_CONST, DCLS_PROG, DCLS_UNHANDLED,
        /* vk14: the plain stores further down the chain, which the fixed-
         * function batches send every time (matrices: 16 words each; ~5% of
-        * the executor walked the chain for them, Miggas's Deck profile) */
+        * the executor walked the chain for them, the Deck profile) */
        DCLS_ALPHA_ICW, DCLS_COLOR_ICW, DCLS_COLOR_OCW, DCLS_ALPHA_OCW,
        DCLS_FACTOR0, DCLS_FACTOR1, DCLS_VP_OFFSET, DCLS_VP_SCALE,
        DCLS_MV, DCLS_INV_MV0, DCLS_TEXMAT, DCLS_TEXGEN, DCLS_TEXMAT_ON,
@@ -7124,7 +7124,7 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
          * below decides by method number alone, and in a busy area the
          * vertex program constants (~5 million words in 10 s) and the
          * methods with nothing to do (~6 million) walked all of it each
-         * time: ~20% of the executor on the Deck (Miggas's profile). */
+         * time: ~20% of the executor on the Deck (the profile). */
         switch (s_dcls[(method >> 2) & 2047]) {
         case DCLS_CONST:   nv2a_vsh_constant_word(param); return;
         case DCLS_PROG:    nv2a_vsh_program_word(param); return;

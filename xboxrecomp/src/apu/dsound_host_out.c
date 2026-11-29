@@ -54,7 +54,7 @@ static void wav_open(void)
 /* jsrf (v275): the master volume, RECOMP_APU_GAIN, applied as the APU's
  * output applies it (apu_dsp.c: the mixed bins times the gain, default 0.5).
  * v276: was the gain times 2, which played music and voices twice as loud as
- * the APU does (Miggas). */
+ * the APU does. */
 static float g_gain = -1.0f;
 
 /* jsrf (v276c): the game held (quit window, shader build; v252) holds its

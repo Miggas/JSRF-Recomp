@@ -287,7 +287,7 @@ def main():
         swallowed = set(x for x in ptr_size if x not in got2)
         # and the slots of the vtables the matcher paired that are a US
         # function but no start here, swallowed into a start this toolkit
-        # run guessed (v287, Miggas: PAL's 0x10C140, the deleting destructor
+        # run guessed (v287: PAL's 0x10C140, the deleting destructor
         # of the Hud, Standings and ItemIndicator, inside a "gap" start at
         # 0x10C126; every delete of one failed, so the race's standings bar
         # was never freed and stayed drawn). A matched table's slots are

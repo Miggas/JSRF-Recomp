@@ -1144,7 +1144,7 @@ uint64_t xbox_ReadTimeStampCounter(void)
  * (D3D and DirectSound time their waits with it), so a game timer that must
  * not count the hold subtracts this: JSRF's load-job watchdog
  * (recomp_manual.c, sub_00025310) declared the disc unreadable after a
- * 17-second shader build (Reported by Miggas). */
+ * 17-second shader build. */
 volatile uint64_t g_xbox_held_tsc;
 static uint64_t s_hold_t0;
 static volatile LONG s_hold_on;

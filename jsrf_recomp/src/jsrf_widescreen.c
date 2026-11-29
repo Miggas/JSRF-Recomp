@@ -85,7 +85,7 @@ static int ws_hold_on(void)
     return on;
 }
 
-/* ── v312k: the HUD's size (Idea by Miggas, after JSRF-PC's HUD scale) ────
+/* ── v312k: the HUD's size (after JSRF-PC's HUD scale) ────
  * RECOMP_HUD_SCALE=0.5..1.5 (steps of 0.05; 1 = as the game has it) scales
  * every listed HUD piece about the screen corner it sits in, margins too;
  * RECOMP_HUD=0 hides the HUD (each piece folded into its corner). Sprites
@@ -294,11 +294,11 @@ WS_HUD_SCOPE(sub_00109B70, 0x00109B70u)
 WS_HUD_SCOPE(sub_000FFFD0, 0x000FFFD0u)
 WS_HUD_SCOPE(sub_00101F20, 0x00101F20u)
 /* v305: VS mode's race position and lap count, to the right edge with the
- * health bar and spray count (Idea by Miggas). Found with Miggas's
+ * health bar and spray count. Found with a
  * RECOMP_MENU_LOG run: their draws' call chains end in these functions. */
 /* v307e: the trick name's text ("Back Slide"): a string added from 0x104781
  * in sub_001045D0, which the game reaches through a method table, outside
- * every HUD function wrapped before -- Miggas's RECOMP_WS_TEXT_LOG run: "from
+ * every HUD function wrapped before -- the RECOMP_WS_TEXT_LOG run: "from
  * 00104781 ... y 78 | scope none" (its x sliding in from -61 to 46). In a
  * scope moved to the left edge, the string goes with it (v307c). */
 WS_HUD_SCOPE(sub_001045D0, 0x001045D0u)
@@ -323,8 +323,8 @@ void sub_00103AE0(void)
  * the object draw from 0xFD752). The game puts it right of the middle and
  * level with the lap count, over "3/3 LAP" (on the Xbox and xemu too). In
  * widescreen it is moved under the time, centred on it, while it draws
- * (Idea by Miggas): RECOMP_BANNER_DX / RECOMP_BANNER_DY, guest pixels
- * (default -38 and -40, from Miggas's 4:3 screenshot: the banner's middle at
+ *: RECOMP_BANNER_DX / RECOMP_BANNER_DY, guest pixels
+ * (default -38 and -40, from the 4:3 screenshot: the banner's middle at
  * x 358, the time's at 320; its top at y 115, the time's bottom at 67). */
 extern void sub_000FD3E0_gen(void);
 void sub_000FD3E0(void)
@@ -394,7 +394,7 @@ static void ws_sprite_queue(void);
  * RECOMP_GL_DRAWLOG's snapshots (RECOMP_MENU_LOG turns all three on) a menu
  * can be taken apart piece by piece: which function draws which part, and
  * where, so each part can be moved to the edge it belongs to in widescreen
- * (as the HUD is) instead of guessing. Idea by Miggas. */
+ * (as the HUD is) instead of guessing. */
 static void sprite_log(uint32_t obj, uint32_t a2, uint32_t a3, uint32_t before,
                        const uint32_t *ret, int nret)
 {
@@ -461,7 +461,7 @@ void sub_0015A880(void)
 }
 
 /* v308: RECOMP_LETTERBOX=0 (the launcher's Gameplay > "Cutscene black
- * bars", Idea by Miggas): the letterbox bars of cutscenes and conversations
+ * bars"): the letterbox bars of cutscenes and conversations
  * are left out. They are still queued, so the game goes on exactly as it
  * did; each bar's quad is folded into a point (its four corners on its
  * first), which draws nothing. */
@@ -560,7 +560,7 @@ static void ws_sprite_queue(void)
  * batch's own (4 vertices of 32 bytes a quad, x first, written at this+0x1C
  * as sub_0015A880 does). The trick name ("Back Slide") is drawn this way,
  * so the HUD's move to the left edge, made only in sub_0015A880, missed it
- * (Miggas: it stayed in the 4:3 area while the trick count went left).
+ * (it stayed in the 4:3 area while the trick count went left).
  * Every vertex it wrote is moved as a single quad's would be. */
 extern void sub_0015A560_gen(void);
 void sub_0015A560(void)
@@ -598,7 +598,7 @@ void sub_0015A560(void)
 static int wsm_map_active(void);
 static int wsm_on(void);   /* v223 */
 
-/* v223: the menu frame start no longer holds the picture at 4:3 (Miggas:
+/* v223: the menu frame start no longer holds the picture at 4:3 (
  * with nearly every menu made wide, the hold only showed as the picture
  * shrinking to 4:3 and stretching back between menus, on the frames before
  * a wide menu's own function had run). Every menu frame is wide; its sides
@@ -631,7 +631,7 @@ void sub_00077730(void)
 
 /* v213: the garage's character select stays 4:3 (its panels slide in from
  * just outside the 4:3 edges), but its side bars are its own grey, not
- * black (Miggas) */
+ * black */
 extern void xbox_WidescreenEdgeBars(void);
 extern void sub_0011AC50_gen(void);
 /* v223: wide too, its sides filled row by row from its own grey edge: the
@@ -649,7 +649,7 @@ void sub_0011AC50(void)
 
 /* ── v209: menus in widescreen, one at a time: the map screen ────────────
  *
- * From Miggas's RECOMP_MENU_LOG run (v208) of the pause menu's map: nearly
+ * From the RECOMP_MENU_LOG run (v208) of the pause menu's map: nearly
  * every part of it is drawn by sub_001129E0, each from a call site of its
  * own -- through the game's object draw (sub_00048570, or sub_000488B0 for
  * the plain quads), so the return address says which part it is -- and
@@ -660,7 +660,7 @@ void sub_0011AC50(void)
  * and the functions under it) stays in the middle, squeezed like any 3D.
  *
  * While the map screen is shown and widescreen is on, the screen is no
- * longer held at 4:3, and each part is placed as in Miggas's mockup:
+ * longer held at 4:3, and each part is placed as in the mockup:
  *   left  (-1): moved left by half the added width, as the HUD's left items
  *   right (+1): moved right likewise
  *   wide  ( 2): drawn unsqueezed, stretched across the whole width (the
@@ -703,8 +703,8 @@ static const WsmPart wsm_map_text[] = {
     { 0x00113003u,  1, 0 },     /* RETURN TO GAME, y 410 */
 };
 
-/* v210: the GG-notebook (start menu), sub_00115030, from Miggas's v209d
- * run; laid out as Miggas asked: the rows widened with their text, as some
+/* v210: the GG-notebook (start menu), sub_00115030, from the v209d
+ * run; laid out: the rows widened with their text, as some
  * challenges' text is long and scrolls */
 static const WsmPart wsm_nb_parts[] = {
     { 0x001150EDu,  2, 0 },     /* the background grid */
@@ -713,8 +713,8 @@ static const WsmPart wsm_nb_parts[] = {
     { 0x00115143u,  4, 86 },    /* "Graffiti" heading, above the rows */
     { 0x00115156u,  2, 0 },     /* the two arrows (one shape) */
     { 0x001151C2u,  2, 0 },     /* the graffiti row, cleared */
-    { 0x00115224u,  2, 0 },     /* v210b: ...and not cleared yet (Miggas) */
-    { 0x00115283u,  2, 0 },     /* v230: ...and a page with no graffiti objective (Miggas) */
+    { 0x00115224u,  2, 0 },     /* v210b: ...and not cleared yet */
+    { 0x00115283u,  2, 0 },     /* v230: ...and a page with no graffiti objective */
     { 0x001152B1u,  4, 86 },    /* "Street Challenge" heading */
     { 0x0011536Fu,  2, 0 },     /* the challenge rows */
     { 0x001153CEu,  2, 0 },
@@ -725,8 +725,8 @@ static const WsmPart wsm_nb_text[] = {
     { 0x001154E1u,  1, 0 },     /* "Press the B Button to go back." */
 };
 
-/* v212: the start menu's character select, sub_00115A40, from Miggas's
- * run; the grid of characters and their icons stay as they are (Miggas),
+/* v212: the start menu's character select, sub_00115A40, from a
+ * run; the grid of characters and their icons stay as they are,
  * the background and the bars across the width, the B button's bar and
  * text to the right */
 static const WsmPart wsm_cs_parts[] = {
@@ -738,7 +738,7 @@ static const WsmPart wsm_cs_text[] = {
     { 0x00115D9Du,  1, 0 },     /* "Press the B Button to go back." */
 };
 /* v235: the start menu in battles (sub_001133A0, the map screen's twin,
- * Miggas's run): the same layout from the same object's fields */
+ * the run): the same layout from the same object's fields */
 static const WsmPart wsm_bt_parts[] = {
     { 0x0011340Au,  2, 0 },     /* the background grid (4086 indices) */
     { 0x0011342Du,  2, 0 },     /* top bar */
@@ -972,7 +972,7 @@ void jsrf_RowFillOff(void) { wsm_fill_mark(3); }    /* v225: recomp_manual.c */
  * under it too, and its fill (v227) smeared the scene's edges again: a frame
  * that draws the scene is never filled. v228c: sub_00124BD0, the scene's
  * draw callback (its draws come from 0x124E4F/0x124E88/0x124F64...; none in
- * the menu's frames, Miggas's runs) -- v228 took sub_00120180, which is the
+ * the menu's frames) -- v228 took sub_00120180, which is the
  * task loop above it and never returns: its end mark never came. */
 extern void sub_00124BD0_gen(void);
 void sub_00124BD0(void)
@@ -1014,27 +1014,27 @@ WSM_SCREEN(sub_00115A40, 2)     /* v212: the start menu's character select */
  * its background is one composite part that also holds the logo's circle,
  * which stretching would make an oval. */
 WSM_SCREEN(sub_0011DD10, 3)
-/* v214: Roboy's garage menu (sub_0011C070, Miggas's run): the same kind of
+/* v214: Roboy's garage menu (sub_0011C070): the same kind of
  * screen as the save menu, given the same treatment -- shown wide, not held
  * at 4:3, nothing moved */
 WSM_SCREEN(sub_0011C070, 4)
-/* v215: Roboy's system menu (sub_0011FEB0, Miggas's run): the same */
+/* v215: Roboy's system menu (sub_0011FEB0): the same */
 WSM_SCREEN(sub_0011FEB0, 5)
-/* v216: Roboy's options menu (sub_0011CF10, Miggas's run): the same */
+/* v216: Roboy's options menu (sub_0011CF10): the same */
 WSM_SCREEN(sub_0011CF10, 6)
-/* v218: the practice menu (sub_0011D740, Miggas's run): the same, shown wide,
+/* v218: the practice menu (sub_0011D740): the same, shown wide,
  * nothing moved, the sides filled row by row */
 WSM_SCREEN(sub_0011D740, 7)
-/* v219: the music selection menu (sub_0011F7D0, Miggas's run): the same */
+/* v219: the music selection menu (sub_0011F7D0): the same */
 WSM_SCREEN(sub_0011F7D0, 8)
-/* v220: the garage's graffiti menu (sub_00127080, Miggas's run): the same */
+/* v220: the garage's graffiti menu (sub_00127080): the same */
 WSM_SCREEN(sub_00127080, 9)
-/* v221: the test run menu (sub_0011C750, Miggas's run): the same */
+/* v221: the test run menu (sub_0011C750): the same */
 WSM_SCREEN(sub_0011C750, 10)
 /* v222: the test run's course screen (sub_0011A490: route, rankings; the
- * same for all four kinds of test run, Miggas's run): the same */
+ * same for all four kinds of test run): the same */
 WSM_SCREEN(sub_0011A490, 11)
-/* v235: the start menu in battles (sub_001133A0, Miggas's run) */
+/* v235: the start menu in battles (sub_001133A0) */
 WSM_SCREEN(sub_001133A0, 12)
 
 extern void sub_000FD190_gen(void);
@@ -1045,14 +1045,14 @@ extern void sub_0003D5D0_gen(void);
 /* v232: the same header is the sign in the streets that names where a
  * path leads ("Garage"). In widescreen it stayed in the 4:3 middle, under
  * the trick names; it now goes to the left like the rest of the HUD, and
- * 28 guest pixels down, clear of the trick counter there (Miggas, at 21:9).
+ * 28 guest pixels down, clear of the trick counter there (at 21:9).
  * A menu screen not made wide keeps it where it was. */
 extern int xbox_MenuScreenNow(void);
 #define WSM_SIGN_DY 28.0f
 /* v297: only the signs (ids 0xF-0x25, the labels of the arrow that points
  * where a path leads). The same draw shows the capture-the-flag marker's
  * "FLAG" (id 0x27, `this`+0x54), which belongs under its arrow in the middle
- * (Reported by Miggas). */
+ *. */
 void sub_000FD190(void)             /* the garage menus' header */
 {
     int on = wsm_map_active();
@@ -1061,7 +1061,7 @@ void sub_000FD190(void)             /* the garage menus' header */
     float flag_dy = 0.0f, fx = 0.0f, fy = 0.0f;
     uint32_t device = MEM32(0x19DCE0u);
     if (id == 0x27u && !on && device) {
-        /* v297b: and moved up, closer to its arrow (Idea by Miggas).
+        /* v297b: and moved up, closer to its arrow.
          * RECOMP_FLAG_DY: guest pixels down (negative: up), default -14 */
         static float dy = 1e9f;
         if (dy == 1e9f) {
@@ -1104,7 +1104,7 @@ void sub_000488B0(void)             /* ...and its plain quads */
  * sub_0003D610 (the first 400 different ones): where from (the return
  * address, and the code addresses further up the stack), its x and y, and
  * the HUD scope it was added in (function, anchor) and what was done with
- * it. For the trick name, which three tries did not move (Miggas). */
+ * it. For the trick name, which three tries did not move. */
 static void ws_text_log(const char *fn, int where)
 {
     static int on = -1;
@@ -1172,7 +1172,7 @@ static int ws_text_anchor(void)
 
 /* v307c: the other way to add a string, the same seven arguments (x at
  * esp+4), another kind of string: the trick name ("Back Slide") is added
- * here by its own text object, and stayed in the 4:3 area (Miggas; v307b's
+ * here by its own text object, and stayed in the 4:3 area (v307b's
  * screen offset can't reach a string drawn later) */
 extern void sub_0003D610_gen(void);
 void sub_0003D610(void)
@@ -1192,7 +1192,7 @@ void sub_0003D5D0(void)             /* add a string: x at esp+4 */
     /* v209d: the scrolling title in the top bar ("Cover Rokkaku-dai Heights
      * in graffiti!"), a text object (sub_00115F40, x at +0x54) that runs
      * from x 640 to past x 0 and starts again: in widescreen it appeared and
-     * vanished inside the picture (Miggas). Its x is spread about the middle
+     * vanished inside the picture. Its x is spread about the middle
      * by 1/k, so the run covers the whole wide screen, edge to edge (a
      * third faster at 16:9); 1/k is 1 on a 4:3 screen. */
     if (MEM32(g_esp) == 0x00115F79u && wsm_map_active()) {
@@ -1208,7 +1208,7 @@ void sub_0003D5D0(void)             /* add a string: x at esp+4 */
         /* v307: a string added while a HUD function moved to an edge runs
          * (anchor -1 / +1) goes with its sprites: the trick name and the "x"
          * between the trick count's numbers stayed in the 4:3 area while
-         * the numbers went to the left edge (Miggas). Strings are drawn
+         * the numbers went to the left edge. Strings are drawn
          * later, in a pass of their own, so the sprite move never saw them. */
         where = ws_text_anchor();
     } else if (wsm_cur >= 0) {

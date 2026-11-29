@@ -1,4 +1,4 @@
-/* nv2a_boost_fx.h -- v312e: the new boost effect (Idea by Miggas), included
+/* nv2a_boost_fx.h -- v312e: the new boost effect, included
  * by both backends (nv2a_rb_gl.c, nv2a_rb_vk.c: OpenGL, and the same calls
  * answered on Vulkan) after their MSAA upsample, whose helpers it uses
  * (FXAA_VS, aa_link, compile, gt_call_sync, rb_bind_draw, rb_fixed_lost).
@@ -115,7 +115,7 @@ static void boost_run(void *p)
     glViewport(0, 0, a->w, a->h);
     /* bound directly: the blit above moved the draw binding to tmp behind
      * rb_bind_draw's back (v312f: on Vulkan the effect drew into tmp, read
-     * from it, and was left out -- Miggas's log) */
+     * from it, and was left out -- the log) */
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, a->dst_fbo);
     glBindVertexArray(s_boost.vao);
     glUseProgram(s_boost.prog);

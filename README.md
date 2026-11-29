@@ -234,8 +234,8 @@ controller. The keyboard works as controller 1:
 - **Quit:** click both sticks (`Shift` + `Ctrl`): **Quit Game**, **Quit to Title** (while in a level) or **Return**, then **A**.
   Closing the window or `Alt+F4` works too.
 - **Skip a cutscene:** hold **START** (`Enter`) for about 1.3 seconds.
-- **Photo mode:** click the right stick (**R3**; `Ctrl` on the keyboard). The game freezes and the HUD hides. Left stick moves the camera, right stick looks, **RT / LT** go up / down, **RB / LB** fast / slow. **A** takes the photo (saved in the `Screenshots` folder), **Y** puts the camera back where it started, **R3** or **B** goes back to the game. *Idea by Miggas.*
-- **Mission select:** on the title screen, press **LB + RB** together (White + Black; `Q` + `E` on the keyboard) for a list of the story's races, boss fights and challenges by chapter. Pick one and how many spray cans to start with (none, 20 or as many as your character carries), then choose **NEW GAME**: pick your character (all are unlocked) and the mission starts. Refight a boss or redo a race without touching your save (just don't save afterwards): when the mission ends, the game goes back to the title. *Idea by Miggas.*
+- **Photo mode:** click the right stick (**R3**; `Ctrl` on the keyboard). The game freezes and the HUD hides. Left stick moves the camera, right stick looks, **RT / LT** go up / down, **RB / LB** fast / slow. **A** takes the photo (saved in the `Screenshots` folder), **Y** puts the camera back where it started, **R3** or **B** goes back to the game.
+- **Mission select:** on the title screen, press **LB + RB** together (White + Black; `Q` + `E` on the keyboard) for a list of the story's races, boss fights and challenges by chapter. Pick one and how many spray cans to start with (none, 20 or as many as your character carries), then choose **NEW GAME**: pick your character (all are unlocked) and the mission starts. Refight a boss or redo a race without touching your save (just don't save afterwards): when the mission ends, the game goes back to the title.
 
 ---
 
@@ -262,7 +262,7 @@ override the file.
 | `RECOMP_LETTERBOX=0` | No black bars in cutscenes. |
 | `RECOMP_BOOST_EFFECT=original` | The game's own boost trails instead of the new boost effect (a blur, clear around your character). |
 | `RECOMP_BOOST_STRENGTH=0.55` | Strength of the new boost effect, `0.1` to `1`. |
-| `RECOMP_EARLY_TESTRUNS=story` | Early Test Runs: Roboy's test runs open as you finish each area's chapter (`story`) or by graffiti souls only (`souls`), instead of at the end of the story. Off by default. *Idea by Miggas.* |
+| `RECOMP_EARLY_TESTRUNS=story` | Early Test Runs: Roboy's test runs open as you finish each area's chapter (`story`) or by graffiti souls only (`souls`), instead of at the end of the story. Off by default. |
 
 **`[display]`**
 
@@ -436,7 +436,7 @@ co-author.
   select (`RECOMP_CHAPTER_SELECT`).
 - [JuMatt's JetSetRadioFuture-Unleashed](https://github.com/JuMatt/JetSetRadioFuture-Unleashed)
   (MIT): building the shaders ahead ("Building Shaders") and the modern 3rd
-  person camera were inspired by it, and improved upon by Miggas (the camera
+  person camera were inspired by it, and improved upon here (the camera
   turning when standing still and staying until you move, easing back as soon
   as you set off, invert and sensitivity settings). Parts of the camera's code
   are adapted from Unleashed's; its licence notice is in [`NOTICE`](NOTICE).

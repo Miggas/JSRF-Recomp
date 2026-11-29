@@ -69,7 +69,7 @@ EXTRA = (("0x0002F420", "0x0002F5A0"), ("0x000D02F0", "0x000D03F0"),
 # code that happened to equal it) splits the waiting state of the HUD's
 # cleared object (class 0x1CCB68, update sub_00073C20): "cmp eax, 1" (a press
 # of A / START) at 0x74001, "jne" at 0x74004, so the press was never waited
-# for and every cleared screen ended about a second in (Reported by Miggas).
+# for and every cleared screen ended about a second in.
 # They are folded back into the function before them (its end moved to
 # theirs) in copies of the four analysis files the lift reads. PAL has the
 # whole function as one (sub_00073D70) and needs nothing.

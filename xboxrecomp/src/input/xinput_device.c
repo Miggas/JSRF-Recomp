@@ -533,7 +533,7 @@ int xbox_ListMenuSel(void) { return (int)s_lm_sel; }
 const char *xbox_ListMenuTitle(void) { return s_lm_title ? s_lm_title : ""; }
 const char *xbox_ListMenuItem(int i) { return s_lm_items && i >= 0 && i < s_lm_n ? s_lm_items[i] : ""; }
 int xbox_ListMenuTake(void) { return (int)InterlockedExchange(&s_lm_pick, -1); }
-/* v288: rows that can't be picked (Miggas): "" a gap, "\x01Title" a heading;
+/* v288: rows that can't be picked: "" a gap, "\x01Title" a heading;
  * the selection only lands on the others */
 int xbox_ListMenuPickable(int i)
 {
@@ -554,7 +554,7 @@ static LONG lm_step(LONG sel, int dir, LONG n)
 }
 static int lm_heading(LONG i) { return xbox_ListMenuItem((int)i)[0] == '\x01'; }
 /* v288b: left / right with headings: the first pickable row of the previous /
- * next heading's section (Miggas: the first mission of that chapter),
+ * next heading's section (the first mission of that chapter),
  * wrapping round; -1 when the list has no headings */
 static LONG lm_section(LONG sel, int dir, LONG n)
 {
@@ -584,7 +584,7 @@ static LONG lm_snap(LONG i, LONG n)
     return i;
 }
 /* v292: opens the offered list from the game's code (a second menu after a
- * pick, Miggas: "Start with"), on row sel (or the nearest pickable one);
+ * pick: "Start with"), on row sel (or the nearest pickable one);
  * the quit window, when open, comes first */
 void xbox_ListMenuShow(int sel)
 {
@@ -600,7 +600,7 @@ void xbox_ListMenuSelect(int sel)
 {
     if (s_lm_n > 0) InterlockedExchange(&s_lm_sel, lm_snap(sel, s_lm_n));
 }
-/* v278b: the list menu doesn't hold the game (Miggas): only the quit window does */
+/* v278b: the list menu doesn't hold the game: only the quit window does */
 int xbox_DialogOpen(void) { return s_qd_open == 1; }
 /* v278b: Quit to Title, offered while the game says it can (jsrf: in a stage) */
 void xbox_QuitTitleAvailable(int ok) { InterlockedExchange(&s_qd_title_ok, ok ? 1 : 0); }
@@ -613,7 +613,7 @@ static int s_lm_last_dir;
  * it at its next frame), its sound too (apu/apu_core.c) */
 volatile LONG g_xbox_game_held;
 
-/* v313: photo mode (Idea by Miggas). Clicking the right stick and letting go
+/* v313: photo mode. Clicking the right stick and letting go
  * of it (R3, on release, so the quit window's L3 + R3 never sets it off)
  * opens it, while the game says it may (xbox_PhotoAllow: in play, the camera
  * following the player); R3 again, or B, closes it. While it is open
@@ -630,8 +630,8 @@ static BYTE s_ph_r3[QD_IDX], s_ph_l3[QD_IDX];
 static XBOX_GAMEPAD s_ph_pad[QD_IDX];
 static DWORD s_ph_pad_t[QD_IDX];
 static DWORD s_ph_last_toggle, s_ph_last_shot, s_ph_last_reset;
-/* v313i: the Yaris bounce on or off (Idea by Miggas); v313o: Back, let go
- * (Miggas: the game uses L3) */
+/* v313i: the Yaris bounce on or off; v313o: Back, let go
+ * (the game uses L3) */
 static BYTE s_dn_l3[QD_IDX], s_dn_r3[QD_IDX];   /* Back held; another button with it */
 static LONG s_dn_toggles;
 static DWORD s_dn_last_toggle;
@@ -927,7 +927,7 @@ static void quit_filter(int idx, XBOX_INPUT_STATE *st)
              * game nothing until that device lets go (v276d waited for
              * every device, up to 2 seconds: a device the game no longer
              * reads -- the same pad seen twice, as XInput and SDL -- kept
-             * the game deaf that long, Miggas). The ports the game reads
+             * the game deaf that long). The ports the game reads
              * directly (0-3, merged sources) wait too if anything was down. */
             int any = 0;
             s_qd_held[idx] = (BYTE)held;

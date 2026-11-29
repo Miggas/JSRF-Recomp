@@ -1599,7 +1599,7 @@ static void xbox_Nv2aAckStart(void)
     {
         /* v259: RECOMP_ACK_FAST=1 is the fetch mode (above); =2 the v74
          * shared-ring version, kept for comparison */
-        /* v261: on by default (*Miggas's call* after the Deck and PC runs);
+        /* v261: on by default (after the Deck and PC runs);
          * RECOMP_ACK_FAST=0 takes turns again */
         const char *af = getenv("RECOMP_ACK_FAST");
         if ((!af || af[0] == '1') && !getenv("RECOMP_ACK_INLINE")) {

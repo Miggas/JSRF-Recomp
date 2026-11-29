@@ -441,7 +441,7 @@ static void fb_fullscreen(HWND h, int on)
 }
 
 /* v262: the pointer hides itself over the game window once it has been
- * still for 2 s, and comes back when the mouse moves (*Miggas*: it stayed
+ * still for 2 s, and comes back when the mouse moves (it stayed
  * in the middle of the picture). RECOMP_CURSOR_HIDE=0 keeps it. */
 static DWORD s_mouse_ms;
 static int s_cursor_hidden, s_cursor_hide = -1;

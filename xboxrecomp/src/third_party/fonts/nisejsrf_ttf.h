@@ -1,7 +1,7 @@
 /* NiseJSRF Recomp edit: NiseJSRF (Version 1.10), a Jet Set Radio Future
  * style font by Yoyo, https://www.dafont.com/nisejsrf.font -- marked
  * "100% Free" there -- with its V, X and K (capitals and lowercase)
- * redrawn so they can be told from U and H (v293, Miggas' pick; the edit:
+ * redrawn so they can be told from U and H (v293; the edit:
  * nisejsrf_edit.py). Renamed "NiseJSRF Recomp edit"; the copyright line
  * (ACT SELECT) is kept. The TTF file as bytes, for the quit window, the
  * menus and the "Building Shaders" message (kernel/nv2a_gl_quit.h). */

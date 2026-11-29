@@ -21,7 +21,7 @@
  * vk14: on Linux too. Glibc has fast ones, but Zig puts its own (weak)
  * into the program whenever it links its compiler runtime for anything
  * else, and a definition in the program wins over the C library's -- for
- * the shared libraries as well (the program exports its symbols). Miggas's
+ * the shared libraries as well (the program exports its symbols). A
  * Steam Deck profile: bcmp and memcpy, byte loops, 14% of the NV2A
  * executor's time in the busiest part of 99th Street.
  */

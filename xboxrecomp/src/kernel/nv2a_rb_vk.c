@@ -679,7 +679,7 @@ again:                                  /* v312j: from here again when a ring fi
  * A pipeline is the program with everything fixed around it (vertex
  * formats, the target's formats and samples, blending); the driver compiles
  * it when it is made, and making it on the first draw that needs it is a
- * hitch (Miggas's vk8d: 58 -> 99 pipelines made during a session, 2-10 us a
+ * hitch (the vk8d: 58 -> 99 pipelines made during a session, 2-10 us a
  * draw averaged over the ten seconds they fell in). So each one made is
  * written down -- the program's sources once, and the pipeline's key --
  * in shader_cache/vk_pipes.bin, and the next start makes them all before
@@ -1069,7 +1069,7 @@ static char *vka_with_defs(const char *src)
 
 /* ── likely pipelines (v311g-vk10c) ─────────────────────────────────────────
  * A pipeline for a new combination was still made on the draw that first
- * needed it (Miggas's vk10b: 59 us a draw over the first 120 frames). The
+ * needed it (the vk10b: 59 us a draw over the first 120 frames). The
  * parts of a key other than the program -- vertex formats, target formats and
  * samples, blending -- repeat across programs, so a new program gets, in the
  * background, the keys other programs with the same vertex inputs have been
@@ -1594,7 +1594,7 @@ static void API vkd_DrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum ty
  * for good, so immutable storage is a buffer like any other and the renderer
  * writes its vertices and indices straight into it -- no copy through
  * glBufferSubData, and no new buffer each time a ring comes round (each one
- * a vkAllocateMemory: 2.4 ms on Windows, Miggas's vk8c profile) */
+ * a vkAllocateMemory: 2.4 ms on Windows, the vk8c profile) */
 static void vkx_BufferStorage(GLenum t, GLsizeiptr n, const void *d, GLbitfield fl)
 {
     (void)fl;
@@ -2668,7 +2668,7 @@ static int s_vkw_state;
 static uint64_t s_win_frames;
 /* ── showing the frame from a thread of its own (v311g-vk11) ───────────────
  * Waiting for a swapchain image, the copy into it and vkQueuePresentKHR took
- * the game thread about 180 us a frame (Miggas's profiles); OpenGL hands the
+ * the game thread about 180 us a frame (the profiles); OpenGL hands the
  * same to its GL thread. Here the frame's commands are submitted on the game
  * thread as before, and a thread of its own shows the window's image; the
  * next frame waits for that (long done by then) before it draws into the

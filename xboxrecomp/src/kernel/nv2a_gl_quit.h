@@ -1,12 +1,11 @@
 /* v250: the quit window. Clicking both sticks (L3 + R3) asks "Quit the
- * game?" over the picture, drawn after the game's own Yes / No box (v251,
- * idea by Miggas); left / right picks, A takes it, B goes back (input/xinput_device.c:
+ * game?" over the picture, drawn after the game's own Yes / No box (v251); left / right picks, A takes it, B goes back (input/xinput_device.c:
  * xbox_QuitDialogOpen). Drawn here, on the finished frame just before it is
  * shown, by the three window paths (Windows, Windows with the GL thread,
  * Linux), in the window's own pixels so it stays sharp at any size.
  *
  * Text: v266, the NiseJSRF font (Yoyo's, dafont.com, "100% Free";
- * third_party/fonts, Miggas's pick), baked once by stb_truetype (public
+ * third_party/fonts), baked once by stb_truetype (public
  * domain) into an atlas; before, and if that fails, stb_easy_font, which
  * makes each letter a few rectangles. The triangles (coloured or
  * font-textured) are made here and drawn by the backend (rb_overlay_draw);
@@ -85,7 +84,7 @@ static void qd_quad(const float *xy, float r, float g, float b, float a)   /* 4 
 }
 
 /* The picture is laid out in the game's 640 x 480 units (its own dialog,
- * measured from Miggas's capture of "Which is chosen?": box 195..446 x
+ * measured from the capture of "Which is chosen?": box 195..446 x
  * 206..275, bar 199..442 x 212..236, buttons 240..300 and 341..401 x
  * 243..268), then placed on the 4:3 middle of the window. */
 static float s_qx, s_qy, s_qs;   /* window pixel = s_qx + unit * s_qs */
@@ -194,7 +193,7 @@ extern int xbox_QuitDialogSel(void);   /* v278b: 0 Quit Game, 1 Quit to Title, 2
 extern int xbox_QuitTitleOK(void);
 
 /* the picked button pulses: red, fading to white over a second, then red
- * again (as the game's; Miggas's description); t = 0 red .. 1 white */
+ * again (as the game's; as described); t = 0 red .. 1 white */
 static int s_qd_last_sel = -1;   /* -1: closed, so opening starts red */
 
 static void qd_mix(float *o, const float *a, const float *b, float t)
@@ -293,7 +292,7 @@ static void present_overlay_f(int cw, int ch, int flip)
             }
         }
         if (g_xbox_timer[0] && g_xbox_timer_big && !menu && !quit) {
-            /* v301d: at the clear screen (Miggas): big, bottom middle, as far
+            /* v301d: at the clear screen: big, bottom middle, as far
              * from the bottom as the game's "YOU WIN" is from the top, the
              * size of the game's own time */
             static const float white[4] = { 0.97f, 0.97f, 0.97f, 1 }, sh[4] = { 0.0f, 0.0f, 0.0f, 0.75f };
@@ -383,12 +382,12 @@ static void present_overlay_f(int cw, int ch, int flip)
                                redtext[4] = { 1.0f, 0.33f, 0.33f, 1 }, black[4] = { 0.04f, 0.04f, 0.04f, 1 };
             enum { ROWS = 11 };
             int n = xbox_ListMenuCount(), sel = xbox_ListMenuSel(), first, i;
-            /* v292c: a short list (the "Start with" menu, Miggas) gets a box
+            /* v292c: a short list (the "Start with" menu) gets a box
              * of its rows only, narrower, in the middle of the screen */
             const int rows = n < ROWS ? (n > 0 ? n : 1) : ROWS;
             const float rh = 22.0f;
             float wide = n <= 6 ? 300.0f : 460.0f;   /* v279: wide, for the objectives */
-            /* v301: a side panel (the personal bests, Miggas) right of the
+            /* v301: a side panel (the personal bests) right of the
              * menu: the two side by side in the middle of the window, the
              * menu narrower when the window is too (4:3) */
             const int side = g_xbox_side_title[0] && n > 6;
@@ -483,7 +482,7 @@ static void present_overlay_f(int cw, int ch, int flip)
         }
         if (quit) {
             /* v278b: Quit Game, Quit to Title (greyed when the game can't go
-             * back now), Return (Miggas) */
+             * back now), Return */
             qd_frame(165.0f, 205.7f, 476.0f, 275.3f, 1.8f, 1.1f, edge, box);
             qd_frame(169.0f, 211.7f, 472.0f, 236.0f, 0.0f, 0.8f, bar_edge, teal);
             if (s_qd_font)

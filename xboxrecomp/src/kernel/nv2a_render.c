@@ -86,8 +86,7 @@ int  xbox_PresentEdgeBars(void);      /* v213 */
  * Source rect sw x sh, shown at dx..dx+dw, y0..y1 (y1 < y0 when flipped). */
 /* v224: k as it was for the frame being shown, taken when that frame was
  * flipped (nv2a_ws_fill_latch), not the moment it is shown: the sides
- * stopped one frame after the menu did (the garage's character select,
- * Miggas) */
+ * stopped one frame after the menu did (the garage's character select) */
 double nv2a_ws_fill_latch(void);      /* v224b: nv2a_pb_exec.c */
 static double s_rf_k;                   /* the latched k for the paths without a GwFrame */
 
@@ -2824,7 +2823,7 @@ static GlSurf *bind_surface(const NvGlState *st)
         /* v304: widescreen: a 2D draw clipped to a box has its clip squeezed
          * with it, about the same centre (st->ws_c, NDC); unsqueezed, the
          * clip stayed at the box's 4:3 place stretched to the wide screen,
-         * and Professor K's text in VS mode showed past his box (Miggas) */
+         * and Professor K's text in VS mode showed past his box */
         if (st->ws_box && st->ws_2d && st->ws_k > 0.0f && st->ws_k < 1.0f) {
             float c = (st->ws_c + 1.0f) * 0.5f * (float)s->w;
             float a = c + ((float)x - c) * st->ws_k, b = c + ((float)(x + w) - c) * st->ws_k;
@@ -2984,7 +2983,7 @@ static int gl_window_present(GlSurf *s)
 
 static GlSurf *s_last_win;   /* v252: the frame last shown in the game window */
 
-/* ── v313: photo mode's photos (Idea by Miggas) ──
+/* ── v313: photo mode's photos ──
  * A (input/xinput_device.c, xbox_PhotoShotTake) saves the next frame the
  * game shows: the game's own picture at the renderer's resolution, read from
  * its surface (so never the legend, which is drawn on the window only; the
@@ -3166,7 +3165,7 @@ extern volatile LONG g_xbox_game_held;
  * Play of that buffer waited for the report inside DirectSound's critical
  * section (sub_001A308E, from sub_001A3E58), where the APU interrupt that
  * brings it is held off: the game froze for good, opening and closing the
- * quit window a few times in a row (reported by Miggas). Here, at the flip,
+ * quit window a few times in a row. Here, at the flip,
  * no DirectSound call is in progress, so the interrupt gets through. */
 extern void xbox_HoldClock(int on);   /* v312d: kernel_hal.c, time held */
 static void game_unhold(void)
@@ -3193,7 +3192,7 @@ void nv2a_gl_quit_hold(void)
     fprintf(stderr, "[QUIT] game goes on\n");
 }
 
-/* v253: shaders built before the game starts (idea by Miggas). At the
+/* v253: shaders built before the game starts. At the
  * game's first frame in the window, a quick look at which of the known
  * setups (recipes.bin) are not in the shader cache; if any, the game is held
  * there (as by the quit window, its sound too) and they are all built, with
@@ -3202,7 +3201,7 @@ void nv2a_gl_quit_hold(void)
  * Without the game-window path (where the text is drawn) they are built on
  * light frames as before. RECOMP_GL_PREBUILD=0 turns both off. */
 char g_gl_build_msg[64];   /* drawn by nv2a_gl_quit.h while not empty */
-/* v312i: Vulkan's "Building Shaders" (Idea by Miggas). Vulkan has no
+/* v312i: Vulkan's "Building Shaders". Vulkan has no
  * recipes.bin build (its programs come from vk_pipes.bin, made at start-up
  * from the SPIR-V cache); the pipelines listed there are made on the
  * workers while the game boots, and one the game needs before it is made
@@ -3294,7 +3293,7 @@ void nv2a_gl_prebuild_hold(void)
     s_rcp_next = s_rcp_had;                /* nothing left for the light frames */
 }
 
-/* v312e: the new boost effect (Idea by Miggas), at the place in the frame
+/* v312e: the new boost effect, at the place in the frame
  * the game drew its own (jsrf_boost.c puts a mark in the command stream
  * there: nv2a_pb_exec.c, ws_fill_mark): the 3D picture drawn so far, in the
  * surface being drawn into, goes through a radial blur with speed lines
@@ -3319,7 +3318,7 @@ void nv2a_gl_boost_fx(float strength)
         static float y = -1.0f;
         if (y < 0.0f) {
             const char *e = getenv("RECOMP_BOOST_CENTER_Y");
-            y = e && *e ? (float)atof(e) : 0.53f;   /* v312g: Miggas's choice */
+            y = e && *e ? (float)atof(e) : 0.53f;   /* v312g */
             if (y < 0.0f || y > 1.0f) y = 0.53f;
         }
         cy = 1.0f - y;                  /* GL's texture rows go up */
@@ -3535,7 +3534,7 @@ static void dxt3_enc(uint8_t px[16][4], uint8_t *b)
 }
 
 /* ---- v312b: no dark seams around 2D art (finding from ReJet,
- * github.com/Rossybergg/ReJet; Idea by Miggas) ----
+ * github.com/Rossybergg/ReJet) ----
  * A texel whose alpha is 0 keeps a colour, mostly black. The bilinear filter
  * mixes that colour into the edge of the art next to it, so menu art, the
  * HUD and text had a dark rim, more visible the higher the resolution.
@@ -4055,7 +4054,7 @@ static void tex_copy_from_surface(GlTex *e, const NvGlTexture *t, GlSurf *g)
      * the screen; at the console's 128x128 that picture is soft when
      * stretched across the screen, the haze's blur. Drawn at the renderer's
      * scale (2x-4x) it stayed sharp: the haze came out blocky, not blurred
-     * (Miggas, against the Xbox, JSRF-PC and JSRF Unleashed). The picture is
+     * (against the Xbox, JSRF-PC and JSRF Unleashed). The picture is
      * still drawn at the scale; the texture made from it is scaled down.
      * RECOMP_GL_SMALL_TARGETS=scaled: as before. */
     static int small_native = -1;
@@ -4121,7 +4120,7 @@ static int surf_overwritten(GlSurf *g)
     return 1;
 }
 
-/* v313f: RECOMP_TEX_FILTER=nearest (Idea by Miggas: the textures are crisp
+/* v313f: RECOMP_TEX_FILTER=nearest (the textures are crisp
  * in the mod tool, blurred in the game). The game asks for bilinear and the
  * NV2A smooths, as here; with this every texture the game binds is sampled
  * nearest, its pixels sharp up close (mipmapped ones still blend between
@@ -5379,7 +5378,7 @@ static void upload_vs(const NvGlVsState *vs)
      * (xor 1<<31), and the second held draw of one program got only the
      * constants changed since some other point: stale ones, the HUD's
      * screen offset among them -- its see-through pixels (letter edges,
-     * fading text) drawn where the 4:3 HUD would be (Miggas's ghost text). */
+     * fading text) drawn where the 4:3 HUD would be (the ghost text). */
     if (vs->consts && (vs->const_gen != P->vs_const_gen || s_see_replay)) {
         /* v117: only the ones changed since this program last had them --
          * usually a matrix or two of the 192. A program that has not run for
@@ -5602,7 +5601,7 @@ static int s_td_on = -1;
         if (s_td_on) { uint64_t _n = TM_NOW(); if ((k) >= 0) s_td[(k)] += _n - s_td_t; s_td_t = _n; } \
     } while (0)
 
-/* ── v312u: the see-through fix (Idea by Miggas; the way of it follows
+/* ── v312u: the see-through fix (the way of it follows
  * JSRF-PC's see-through fix, spriteice/JSRF-PC, written for this renderer) ──
  * The game draws glass blended, with depth writes and the alpha test, as it
  * draws nearly everything else, so what it draws after the glass and behind
@@ -5699,7 +5698,7 @@ static void see_frame(void)
 /* v312y: the stencil draws too. Shibuya Terminal's and Chuo Street's
  * breakable panes are objects, drawn among the characters with the stencil
  * test on (the stencil counting the shadows: they write 0 where they pass),
- * so v312u left them whole and they still hid the crowd (Miggas's x-ray
+ * so v312u left them whole and they still hid the crowd (the x-ray
  * test, v312x: the crowd is drawn behind them). Those are split now as well,
  * keeping their stencil state in both halves. Except a character's pieces: a
  * character, or the level's arrow, gets its dark outline from a slightly
@@ -5758,7 +5757,7 @@ static void see_learn(const NvGlState *st, uint32_t n_idx)
 /* ── v313w: only the draws that have see-through pixels are split ──
  * JSRF draws nearly everything blended with the alpha test and depth
  * writes, so v313u/v so split most of the frame: about three times the
- * draws (Miggas's v313v run: 966k draws in 1200 frames against 306k), and
+ * draws (the v313v run: 966k draws in 1200 frames against 306k), and
  * frame drops. Most have no pixel between the alpha test's cut and full
  * alpha (cut-outs, solid walls): their see-through half draws nothing. Each
  * kind of draw (its first texture, vertex count, alpha cut) is now learnt:
@@ -5843,7 +5842,7 @@ static void see_learn_frame(void)
         /* v314a: glass when at least a quarter of what it drew is see-through.
          * v313w split any draw with a see-through pixel, and nearly every
          * alpha-tested texture has some: bilinear filtering softens a
-         * cut-out's edges. Miggas's v314 run drew more than ever (975k draws
+         * cut-out's edges. the v314 run drew more than ever (975k draws
          * in 10 s against v313t's 86-201k). */
         if (v && v2 && v * 4u < v + v2)
             v = 0;
@@ -5924,8 +5923,7 @@ static int see_xray(const NvGlState *st)
 
 
 /* ── v313v: the glass's tint (JSRF-PC's way: "holds see-through draws back
- * and draws them again over the finished picture, tinted by the glass";
- * Idea by Miggas) ──
+ * and draws them again over the finished picture, tinted by the glass") ──
  * v313u drew a glass draw's see-through half right after its solid half, so
  * what the game draws behind the glass after it (the crowd, the souls)
  * showed, but over the glass, untinted. The see-through half is now held

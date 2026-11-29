@@ -139,7 +139,7 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
 
     switch (ValueIndex) {
     case XC_LANGUAGE:
-        /* English = 1; RECOMP_LANGUAGE picks another (v271, Miggas):
+        /* English = 1; RECOMP_LANGUAGE picks another (v271):
          * a name (english, japanese, german, french, spanish, italian,
          * korean, chinese, portuguese) or the Xbox's number (1-9) */
         {

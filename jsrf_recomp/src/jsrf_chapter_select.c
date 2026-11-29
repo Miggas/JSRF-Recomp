@@ -283,7 +283,7 @@ void sub_0007C9E0(void)
     sub_0007C9E0_gen();
 }
 
-/* ---- v278: mission select (Miggas's idea, for a player who asked to
+/* ---- v278: mission select (for a player who asked to
  * refight bosses and redo races without save files) ----
  * At the title (sequence state 0xC: the title stage running), LB + RB opens
  * a list of every mission file on the disc (D:\Media\Mission\mssnCCMM.bin).
@@ -452,7 +452,7 @@ static void mm_list(void)
  * v278c: the game object is the one whose update, sub_00051FC0 (its state
  * +0x5C through the 119-handler table at 0x1F9888, 0x4AE90 among them), ran
  * in the last half second: v278b looked in the action manager's slot 0xB,
- * which isn't it, so Quit to Title was always greyed (Miggas). */
+ * which isn't it, so Quit to Title was always greyed. */
 #define VAR_NEXT   0x199u
 #define SEQ_TITLE  0x0Au
 #define GAME_END   0x63u
@@ -462,7 +462,7 @@ static volatile uint32_t s_game_this;
 static volatile uint32_t s_game_seen;    /* v278d: the sequence step it last updated at */
 static uint32_t s_seq_ticks;             /* sequence steps (game frames) */
 
-/* ---- v280: start a picked mission the way its parent would (Miggas: 0451
+/* ---- v280: start a picked mission the way its parent would (0451
  * started outside the arena's barrier, 0461's helicopters never came) ----
  * In the story a challenge is entered from its area (the parent: a mission of
  * the same chapter with an exit to it, header +0x194, 0x44-byte commands:
@@ -546,7 +546,7 @@ static void pk_wrote(uint32_t w, uint32_t op, const uint8_t *cmd, void *ctx)
 }
 /* v285: the chapter flags a mission's clear (opcode 0xE5) waits for, set
  * whoever writes them in the story (0511 / 0512: chapter[1] / [2], the
- * order of the chapter 5 races, from the race before; Miggas: they never
+ * order of the chapter 5 races, from the race before; they never
  * finished) */
 static void pk_clearflags(uint32_t w, uint32_t op, const uint8_t *cmd, void *ctx)
 {
@@ -560,7 +560,7 @@ static void pk_clearflags(uint32_t w, uint32_t op, const uint8_t *cmd, void *ctx
     if (p->ncl < 16) p->clr[p->ncl++] = w;
 }
 
-/* v294: and the chapter flags of what leads to the clear (Miggas: 0812
+/* v294: and the chapter flags of what leads to the clear (0812
  * never cleared after both Zero Beats: its clear waits for mission[150],
  * which a listener writes only with chapter[60] on, set in the story by
  * what comes before). From the clear's conditions back through the
@@ -638,14 +638,14 @@ static void pk_clear(uint32_t w, uint32_t op, const uint8_t *cmd, void *ctx)
     if (w != 0xFFFFFFFEu && op == 0xE5u && p->spawn < 0) p->spawn = (int)le32(cmd + 0x14 + 4);
 }
 
-/* v284: start spots picked by hand (Miggas: skate there, press F9 with
+/* v284: start spots picked by hand (skate there, press F9 with
  * RECOMP_SHOW_MISSION=1, the log has the position), for challenges whose
  * file has no spot inside them; RECOMP_MISSION_SPAWN=CCMM:x,y,z tries one */
 struct place { unsigned id; float x, y, z, yaw; };   /* yaw in degrees, < 0: the record's */
 static uint32_t f2u(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 static float u2f(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
 static const struct place s_places[] = {
-    /* v296: Miggas' spots, from F9 */
+    /* v296: spots found with F9 */
     { 451u, 1488.3f, 60.0f, 1358.6f, 360.0f },   /* Hikage Street: inside the drones' arena */
     { 751u, -43.5f, 1358.0f, 298.8f, 90.0f },    /* Fortified Zone: the Golden Rhinos' jets */
 };
@@ -727,7 +727,7 @@ static void place_tick(uint32_t o)
             s_place_id, s_place_p[0], s_place_p[1], s_place_p[2], s_place_yaw, idx);
 }
 
-/* v290: the endings of the menu's missions (Miggas: skip the cutscenes,
+/* v290: the endings of the menu's missions (skip the cutscenes,
  * and a mission with no cleared animation gets one). Once a pick's object
  * has its script, these commands of its blocking list become a
  * mission_cleared (0xE5: player 0, a spawn, the managed action, the exit,
@@ -742,7 +742,7 @@ static void place_tick(uint32_t o)
  *    entry's spawn;
  *  - 0360's last switch cutscene (0x2D: the gate opens) ends it, with the
  *    exit it leads to (to 0370);
- *  - v299c: 0750 has two phases (Miggas): the first's cutscene (0x53) is
+ *  - v299c: 0750 has two phases: the first's cutscene (0x53) is
  *    left as it is and leads to the second (0750 again), whose own clear
  *    ends the pick, now right after its device is sprayed (s_wpatches).
  * The opcode found must be the one listed, else nothing changes. The lists
@@ -811,14 +811,14 @@ static void conv_tick(uint32_t o)
     fprintf(stderr, "[MISSION-SELECT] mssn%04u: %u ending command(s) now the cleared animation\n", s_conv_id, k);
 }
 
-/* v295: cutscenes at the start of a pick, skipped (Miggas: 0812's three).
+/* v295: cutscenes at the start of a pick, skipped (0812's three).
  * Its immediate list plays them (play_event 0xE3) as the mission starts,
  * right after its file is in, maybe in the same update as its offsets
  * become pointers; so each one's condition (an array of its own) is
  * pointed at a mission flag nothing sets (mission[511] = 1) as soon as the
  * file's bytes for it are in, whether its offsets are pointers yet or not:
  * the command and the condition word must be the ones listed.
- * v301f: one with no condition at all (0122's first, Miggas) can't be
+ * v301f: one with no condition at all (0122's first) can't be
  * pointed elsewhere: its opcode becomes 0xFFFFFFFF, which the lists hold
  * as a no-op, its event (+0x14) checked first (cond 0, ev the event). */
 struct skip { uint16_t id; uint8_t list, idx, op; uint32_t cond; uint8_t ev; };
@@ -880,7 +880,7 @@ static void skip_tick(uint32_t o)
 
 /* v299c: a flag a command writes, changed in every script of the pick's
  * mission as it loads (a mission that reloads itself for its next phase
- * gets it again). 0750's second phase (Miggas: clear before Professor K
+ * gets it again). 0750's second phase (clear before Professor K
  * speaks): its device sprayed (listener 4, actor_list_done 0xA) wrote
  * mission[115], which starts K's three lines, the last setting mission[116]
  * for the clear (blocking 9); it now writes mission[116], so the clear
@@ -1033,7 +1033,7 @@ static void pick_setup(unsigned c, unsigned m)
     else if (pk.spawn >= 0) var_set(0x4Du, (uint32_t)pk.spawn);
     place_arm(id);
     /* v283: areas whose objective comes after story steps of their own
-     * (Miggas). 0360 (Sewage Facility, "Find the switches and spray 'em!")
+     *. 0360 (Sewage Facility, "Find the switches and spray 'em!")
      * starts with the opening and Rapid 99's trap into Garam's half-pipe
      * (0361); its switches step follows Garam joining: chapter[1] = 1
      * (opening seen) and chapter[5] = 1 (the state 0361's talk leaves),
@@ -1059,7 +1059,7 @@ static void pick_setup(unsigned c, unsigned m)
 }
 
 /* v279: a mission picked in mission select goes back to the title when it
- * ends (Miggas). A mission ends through one of its exit commands, 0x53FB0
+ * ends. A mission ends through one of its exit commands, 0x53FB0
  * (handleMssnExit), which sets the mission object's state: 0x5D, 0x5F, 0x61
  * go to mission +0x54 (cut, fade, paused), 0x63 quits to the title, 0x65
  * is the next chapter, 0x67 the stored mission. Any of them but the mission
@@ -1067,7 +1067,7 @@ static void pick_setup(unsigned c, unsigned m)
  * quit window's Quit to Title. Only for a pick with an objective: openings,
  * Garages and free roam play on as usual. Checked before and after the
  * object's update, as the exit is set from inside it. */
-/* v289: whether the picked mission has been cleared (Miggas: 0666, 0671 and
+/* v289: whether the picked mission has been cleared (0666, 0671 and
  * 0746 clear with an exit to themselves, and the mission, started again,
  * plays the talk where the rival joins, then goes back to its area; a
  * retry of the same mission had been let through). Cleared: a
@@ -1176,7 +1176,7 @@ static void pick_exit_check(uint32_t o)
     MEM32(o + 0x5Cu) = GAME_END;
 }
 
-/* v291: a picked mission starts with 20 spray cans (Miggas). A second
+/* v291: a picked mission starts with 20 spray cans. A second
  * after the picked mission's object first runs (its immediate list, which
  * resets the player's counters, has run by then), player 0 gets them through
  * the game's CPlayer::setQuantities (0x7FE70; thiscall: cans, stamina %,
@@ -1203,7 +1203,7 @@ static void cans_tick(uint32_t o)
     c = MEM32(o + 0x4Cu) & 0xFFFFu; m = MEM32(o + 0x50u) & 0xFFFFu;
     if ((m >= 100u ? m : c * 100u + m) != s_pick) return;
     /* v291b: the object runs while the stage still loads, before the
-     * player is made (Miggas' log: "no player" a second in): look for the
+     * player is made ("no player" a second in): look for the
      * player each update (for up to a minute), then wait a second more, so
      * the immediate list's counter reset has run */
     if (o != s_cans_obj) { s_cans_obj = o; s_cans_look = 3600; s_cans_wait = 0; return; }
@@ -1238,7 +1238,7 @@ static void cans_tick(uint32_t o)
             MEM32(pl + 0xFA0u), MEM32(pl + 0xFA4u));
 }
 
-/* v301: personal bests (Idea by Miggas): a picked mission's five best
+/* v301: personal bests: a picked mission's five best
  * times from the mission timer (v300), each with the character it was run
  * with (global 0x0D, player 0's character), shown beside the mission
  * select on the mission picked there. Kept in pbtimes.dat beside the exe,
@@ -1407,7 +1407,7 @@ static void pb_panel(unsigned id)          /* the panel beside the menu, for mis
     }
 }
 
-/* v300: a timer for a picked mission (Idea by Miggas), drawn top-left. It
+/* v300: a timer for a picked mission, drawn top-left. It
  * counts the mission's updates (60 a second, the game's own time: nothing
  * while paused) while its script runs freely: the mission object's step
  * (+0x5C) is RunCmds (0x0F) and no countdown holds the players (global
@@ -1464,11 +1464,11 @@ static void timer_tick(uint32_t o)
     if (s_tm_frozen && s_tm_since < 30u) g_xbox_timer[0] = 0;
 }
 
-/* v300b: the game's own race timer hidden in picked races (Miggas: 0112,
+/* v300b: the game's own race timer hidden in picked races (0112,
  * 0232, 0666, 0671, 0721, 0746), where the mission timer (v300) counts.
  * The HUD's time (TimerDisplay, vtable 0x1D23F0) in mode 3 (+0x160) shows
  * the mission's command timer counting up; its draw (DrawListDefault,
- * thiscall, ret 4) is skipped for it, and (v301c, Miggas) for the time the
+ * thiscall, ret 4) is skipped for it, and (v301c) for the time the
  * clear screen shows in the middle (mode 6). */
 static int race_timer_hidden(void)
 {
@@ -1602,7 +1602,7 @@ static void show_mission_tick(void)
 
 /* v278d: counted in game frames, not real time: the quit window holds the
  * game for as long as it is open, and v278c's half second had always run
- * out by the time the game went on ("no stage running", Miggas) */
+ * out by the time the game went on ("no stage running") */
 static uint32_t game_obj(void)
 {
     uint32_t o = s_game_this;
@@ -1627,7 +1627,7 @@ static void quit_to_title_tick(uint32_t state)
 }
 
 /* v288: the missions the menu offers, in this order, under their chapters
- * (Miggas' list): a heading ("\x01" + text) and a gap ("") between
+ * : a heading ("\x01" + text) and a gap ("") between
  * chapters, which the menu doesn't let the selection land on; a mission
  * not on the disc is left out. Labels are "Location - Objective". */
 static const struct { uint16_t id; const char *label; } s_menu_def[] = {
@@ -1715,7 +1715,7 @@ void jsrf_mission_select_tick(uint32_t state)
     if (!s_pick_live && g_xbox_timer[0]) g_xbox_timer[0] = 0, g_xbox_timer_big = 0, s_tm_obj = 0;   /* v300 */
     /* v292b: a countdown holds the players with global 0x1B4 from its start
      * until its GO lets them go (the HUD's announcement, mode 0); quitting to
-     * the title during one (Miggas) left it set, and the character stayed
+     * the title during one left it set, and the character stayed
      * stuck in the character select and the next missions, until another
      * countdown reached GO. At the title nothing can be counting down. */
     if ((state == 0x0Au || state == 0x0Cu) && var_get(0x1B4u)) {
@@ -1737,7 +1737,7 @@ void jsrf_mission_select_tick(uint32_t state)
     if (s_mm_state != 1) return;
     if (s_menu_n < 0) menu_build();
     if (s_menu_n <= 0) return;
-    /* v292: two menus (Miggas): the mission, then "Start with" the cans;
+    /* v292: two menus: the mission, then "Start with" the cans;
      * B on the second goes back to the first, on the same mission */
     if (s_ms_step == 0) {
         xbox_ListMenuSet("Mission select", s_menu_ptr, s_menu_n);

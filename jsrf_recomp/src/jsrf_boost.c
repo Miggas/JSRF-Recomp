@@ -1,6 +1,6 @@
 /*
  * jsrf_boost.c -- v312c (diagnostic): where the boost effect is drawn
- * (Idea by Miggas: a new boost effect, a radial blur with speed lines, in
+ * (a new boost effect, a radial blur with speed lines, in
  * place of the game's trails).
  *
  * The finding is ReJet's (github.com/Rossybergg/ReJet; no code taken): while
@@ -13,7 +13,7 @@
  * texture manager 0x252790).
  *
  * RECOMP_BOOST_LOG=1 logs, for the frames where a render target other than
- * the screen is set and the B button changes (boost is B; Miggas), every
+ * the screen is set and the B button changes (boost is B), every
  * render-target change with the game code that made it, every clear, and the
  * DrawVerticesUP draws (the full-screen pastes) with their textures and first
  * vertices. Lines start with [BOOST]. Nothing changes in the game.
@@ -218,9 +218,9 @@ void D3D8_D3DDevice_Swap(void)
     D3D8_D3DDevice_Swap_gen();
 }
 
-/* ── v312e: the new boost effect (Idea by Miggas) ─────────────────────────
+/* ── v312e: the new boost effect ─────────────────────────
  *
- * v312c's log (Miggas) shows where the game draws its boost: sub_000A2960,
+ * v312c's log shows where the game draws its boost: sub_000A2960,
  * a draw-tree object's draw (thiscall, the pass in its argument). Its owner
  * ([this+0x24], the player) counts the boost down at +0xE60. While that is
  * above 0, in pass 0x13 it points the following views at its 512x512 and
@@ -276,7 +276,7 @@ void sub_000A2960(void)
         int on = (int32_t)saved > 0;
         if (scale < 0.0f) {
             const char *e = getenv("RECOMP_BOOST_STRENGTH");
-            scale = e && *e ? (float)atof(e) : 0.55f;   /* v312g: Miggas's choice */
+            scale = e && *e ? (float)atof(e) : 0.55f;   /* v312g */
             if (scale < 0.1f) scale = 0.1f;
             if (scale > 1.0f) scale = 1.0f;
         }

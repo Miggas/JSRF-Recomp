@@ -405,7 +405,7 @@ void xbox_kernel_init(void)
     /* v315a: the kernel layer's lines go to stderr, into the game's own log
      * (stderr_*.txt) with everything else; xbox_kernel.log, written beside
      * the game on every start, held a part of the same story apart from the
-     * rest (Miggas: is it needed?). XBOX_KERNEL_LOG=1 writes that file again
+     * rest (is it needed?). XBOX_KERNEL_LOG=1 writes that file again
      * (or XBOX_KERNEL_LOG=<file name>). */
     {
         const char *kl = getenv("XBOX_KERNEL_LOG");

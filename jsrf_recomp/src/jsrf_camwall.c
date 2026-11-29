@@ -1,5 +1,5 @@
 /*
- * jsrf_camwall.c -- v312z: the camera kept out of walls (Idea by Miggas; the
+ * jsrf_camwall.c -- v312z: the camera kept out of walls (the
  * way of it follows JSRF-PC's "default cam fix", spriteice/JSRF-PC: its
  * findings, our own code).
  *

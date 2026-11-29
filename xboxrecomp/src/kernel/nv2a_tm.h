@@ -25,7 +25,7 @@
 #else
 /* v258: rdtsc on Linux too, in SDL's units. SDL's counter is clock_gettime,
  * read about ten times a draw for the [PERF] figures: 3% of the executor on
- * the Deck (Miggas's profile, 99th Street). As recomp_fastclock.h: the first
+ * the Deck (the profile, 99th Street). As recomp_fastclock.h: the first
  * half second from SDL's counter, then the rate between the two is fixed and
  * rdtsc is used, from the same starting point. Durations only. */
 #include <x86intrin.h>

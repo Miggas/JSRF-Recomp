@@ -1,5 +1,5 @@
 /*
- * jsrf_graffiti.c -- v310: bigger graffiti (Idea by Miggas).
+ * jsrf_graffiti.c -- v310: bigger graffiti.
  *
  * The game does not draw a graffiti from its own file: at a stage's start
  * the graffiti manager (sub_0002DBE0's states) packs them into 1024x1024
