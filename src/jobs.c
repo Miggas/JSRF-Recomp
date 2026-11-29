@@ -393,7 +393,7 @@ static void gen_release(char *tag, size_t n) { gen_release_full(tag, n, NULL); }
 
 /* v1y: the generated code is for the default.xbe in the game folder: a copy
  * of another release, or another file (a combo disc's game, say), means
- * generating again (Miggas) */
+ * generating again */
 static bool gen_for_this_xbe(void)
 {
     char tag[32], gsha[65], xsha[65];
@@ -1353,7 +1353,7 @@ static bool do_update(void)
     return true;
 }
 
-/* v3h: Play's Build, one click for it all (Miggas): the project updated
+/* v3h: Play's Build, one click for it all: the project updated
  * when GitHub has a newer one (downloaded when it isn't here), the tools
  * downloaded when they aren't, then Generate code and Build, each only when
  * needed. No answer from GitHub: what's here is built. */
@@ -1478,7 +1478,7 @@ bool play_watchdog(int secs)
     return ok;
 }
 
-/* v2z: the mod tool, in the launcher's folder (Miggas) */
+/* v2z: the mod tool, in the launcher's folder */
 static void modtool_path(char *out)
 {
 #ifdef _WIN32
@@ -1504,7 +1504,7 @@ bool play(void)
 }
 
 /* ======================================================================
- * v2y: Play > Verify files (Miggas): every file of the game's Media folder
+ * v2y: Play > Verify files: every file of the game's Media folder
  * the game's release has (media_list.h) is there. Only that they exist:
  * modded files may have other sizes. Names compared ignoring case (Linux).
  * ==================================================================== */

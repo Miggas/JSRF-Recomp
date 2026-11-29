@@ -1,10 +1,10 @@
-/* JSRF launcher: Settings -> Other settings (v2n, Miggas's list): every
+/* JSRF launcher: Settings -> Other settings (v2n, the list): every
  * setting the game reads that the other Settings tabs don't show, with what
  * it does. A row: the setting, the value it is given when ticked, and a
  * description. A row with key NULL starts a group (its text is the title).
  * Made from the game's code (jsrf_recomp, xboxrecomp) at v276g; v2o: only the
  * settings this project has used (the toolkit's others, for other games, left out).
- * v3g: Miggas's list, less the settings other tabs show, the ones the game
+ * v3g: The list, less the settings other tabs show, the ones the game
  * needs to run (always on) and the ones the game no longer reads (game v312g). */
 #pragma once
 

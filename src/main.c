@@ -180,7 +180,7 @@ static void spacer(struct nk_context *ctx, float h)
     nk_spacing(ctx, 1);
 }
 
-/* Play's Build: v3h: one click for it all (Miggas): the project updated
+/* Play's Build: v3h: one click for it all: the project updated
  * (if newer), the tools downloaded (if missing), Generate code and Build (if
  * needed); v2i: it stays on Play, where the progress shows */
 static void start_build(void)
@@ -495,7 +495,7 @@ static void tab_play(struct nk_context *ctx)
     }
     if (req_line(ctx, "Game files", xbe, xbe_ok, "default.xbe not found here: choose the game folder"))
         choose_game_folder();
-    /* v2z: the launcher's and the project's updates as lines (Miggas; the
+    /* v2z: the launcher's and the project's updates as lines (the
      * "Update available" button is gone) */
     {
         const char *r = update_remote(), *ln = launcher_newer();
@@ -542,7 +542,7 @@ static void tab_play(struct nk_context *ctx)
 
     /* v2z: Play, Build (only when there is something to build), Launch
      * ModTool (when it is in the launcher's folder) and Verify game files,
-     * side by side (Miggas) */
+     * side by side */
     static char vdir[LPATH];
     static int vres = -2;                       /* -2: not checked; -1: couldn't; else missing */
     if (strcmp(vdir, g_paths.game)) { vres = -2; snprintf(vdir, sizeof vdir, "%s", g_paths.game); }
@@ -584,7 +584,7 @@ static void tab_play(struct nk_context *ctx)
         }
         ctx->style.button = keep;
     }
-    /* v2i: Build's progress, here on Play; v3e: below the buttons (Miggas) */
+    /* v2i: Build's progress, here on Play; v3e: below the buttons */
     if (job_busy()) {
         spacer(ctx, 8);
         progress_bar(ctx);
@@ -674,7 +674,7 @@ static void panel_gameplay(struct nk_context *ctx, float w)
     bool nv = check(ctx, "Skip intros", on);
     if (nv != on) { if (nv) put("RECOMP_SKIP_INTRO", "1", "game"); else off("RECOMP_SKIP_INTRO"); }
     desc(ctx, w, "Skips the logos at start.", C_DIM);
-    /* v2v: the cutscene black bars (the game's v308, Idea by Miggas) */
+    /* v2v: the cutscene black bars (the game's v308) */
     {
         bool bars = strcmp(get_or("RECOMP_LETTERBOX", "1"), "0") != 0;
         bool nb = check(ctx, "Cutscene black bars", bars);
@@ -682,7 +682,7 @@ static void panel_gameplay(struct nk_context *ctx, float w)
         desc(ctx, w, "The black bars at the top and bottom of the screen in cutscenes and conversations. "
                      "Off: the whole picture is shown. Needs the game's v308 or newer.", C_DIM);
     }
-    /* v2w: Early Test Runs (the game's v311, Idea by Miggas) */
+    /* v2w: Early Test Runs (the game's v311) */
     {
         static const char *const items[] = { "Off", "Story", "Souls only" };
         static const char *const vals[] = { "", "story", "souls" };
@@ -696,7 +696,7 @@ static void panel_gameplay(struct nk_context *ctx, float w)
                      "beaten) and its graffiti souls are collected. Souls only: each area's once its souls are "
                      "collected, at any point. Needs the game's v311e or newer.", C_DIM);
     }
-    /* v3g: the new boost effect (the game's v312e, Idea by Miggas):
+    /* v3g: the new boost effect (the game's v312e):
      * RECOMP_BOOST_EFFECT=new (the default) or original, and its strength */
     {
         const char *e = get_or("RECOMP_BOOST_EFFECT", "new");
@@ -746,7 +746,7 @@ static void panel_gameplay(struct nk_context *ctx, float w)
 
 static void panel_video(struct nk_context *ctx, float w)
 {
-    /* v3a: render API, RECOMP_RENDERER (Idea by Miggas): OpenGL (the line off)
+    /* v3a: render API, RECOMP_RENDERER: OpenGL (the line off)
      * or Vulkan (vulkan). Other values typed by hand (sw, glvk) show as
      * OpenGL and stay until this is changed. */
     {
@@ -763,7 +763,7 @@ static void panel_video(struct nk_context *ctx, float w)
     /* resolution scale: RECOMP_GL_SCALE */
     {
         static const char *const items[] = { "1x (640x480)", "2x (1280x960)", "3x (1920x1440)", "4x (2560x1920)",
-                                             "5x (3200x2400)", "6x (3840x2880)" };   /* v2p: 5x, v2q: 6x for 4K (Miggas) */
+                                             "5x (3200x2400)", "6x (3840x2880)" };   /* v2p: 5x, v2q: 6x for 4K */
         enum { NS = sizeof items / sizeof items[0] };
         int cur = atoi(get_or("RECOMP_GL_SCALE", "1"));
         if (cur < 1) cur = 1;
@@ -797,7 +797,7 @@ static void panel_video(struct nk_context *ctx, float w)
         }
         desc(ctx, w, "Auto uses your screen's shape. The HUD moves to the screen edges; a few menus stay 4:3.", C_DIM);
     }
-    /* v3i: the HUD (the game's v312k, Idea by Miggas): RECOMP_HUD=0 hides
+    /* v3i: the HUD (the game's v312k): RECOMP_HUD=0 hides
      * it, RECOMP_HUD_SCALE 0.5..1.5 sizes it */
     {
         bool shown = strcmp(get_or("RECOMP_HUD", "1"), "0") != 0;
@@ -828,7 +828,7 @@ static void panel_video(struct nk_context *ctx, float w)
         desc(ctx, w, "Off hides the HUD (health, spray cans, trick score...). The size scales it about the screen's "
                      "corners, 1.00 as the original. Needs the game's v312k or newer.", C_DIM);
     }
-    /* v3i: draw distances (Idea by Miggas): the stage's (RECOMP_DRAW_AREAS:
+    /* v3i: draw distances: the stage's (RECOMP_DRAW_AREAS:
      * the game's v201e "hops" by default, "game" as on the Xbox) and the
      * street objects' (RECOMP_OBJ_DRAW_DIST: the game's v233, 2 by default) */
     {
@@ -890,7 +890,7 @@ static void panel_video(struct nk_context *ctx, float w)
         desc(ctx, w, "Sharper textures on surfaces seen at an angle (roads, walls). Costs very little.", C_DIM);
     }
     /* v3m: sharp texture pixels, RECOMP_TEX_FILTER=nearest (the game's
-     * v313f, Idea by Miggas) */
+     * v313f) */
     {
         static const char *const items[] = { "Off", "On" };
         const char *v = get_or("RECOMP_TEX_FILTER", "");
@@ -906,7 +906,7 @@ static void panel_video(struct nk_context *ctx, float w)
         static const char *const vals[] = { "", "fxaa", "smaa_low", "smaa_medium", "smaa_high", "smaa_ultra" };
         int cur = find(vals, 6, get_or("RECOMP_GL_AA", ""));
         if (cur < 0) cur = 0;
-        int sel = combo(ctx, "FXAA/SMAA", items, 6, cur);   /* v2s: was "Anti-aliasing" (Miggas) */
+        int sel = combo(ctx, "FXAA/SMAA", items, 6, cur);   /* v2s: was "Anti-aliasing" */
         if (sel != cur) { if (sel == 0) off("RECOMP_GL_AA"); else put("RECOMP_GL_AA", vals[sel], "display"); }
         desc(ctx, w, "Smooths jagged edges. FXAA is the lightest, SMAA looks better. A higher resolution scale smooths edges too.", C_DIM);
     }
@@ -1044,7 +1044,7 @@ static void panel_debug(struct nk_context *ctx, float w)
         else { off("RECOMP_LOG"); put("RECOMP_QUIET", "1", "game"); }
     }
     if (np != prof) { if (np) put("RECOMP_PROFILE", "1", "files"); else off("RECOMP_PROFILE"); }
-    /* v3a: RECOMP_RB_PROFILE (Idea by Miggas): every call the renderer makes
+    /* v3a: RECOMP_RB_PROFILE: every call the renderer makes
      * to its backend (OpenGL or Vulkan) timed, for comparing the two */
     {
         bool rb = !strcmp(get_or("RECOMP_RB_PROFILE", "0"), "1");
@@ -1086,7 +1086,7 @@ static void panel_debug(struct nk_context *ctx, float w)
 }
 
 /* every line of jsrf.ini, ticked = on */
-/* v2n: Other settings (Miggas): every setting the game reads that the tabs
+/* v2n: Other settings: every setting the game reads that the tabs
  * above don't show (settings_other.h), each with what it does. Ticked =
  * the line is on in jsrf.ini; the value is edited in place. */
 static int line_of(const char *key, bool on_only)
@@ -1189,7 +1189,7 @@ static void tab_settings(struct nk_context *ctx, float h)
     nk_layout_row_end(ctx);
 
     /* the sections */
-    /* v2i: Other settings (was All settings) only with the launcher's debug menu on (Miggas) */
+    /* v2i: Other settings (was All settings) only with the launcher's debug menu on */
     int nset = debug_menu_pref() ? SET_COUNT : SET_ALL;
     if (s_set_tab >= nset) s_set_tab = SET_GAMEPLAY;
     nk_layout_row_dynamic(ctx, s_row * 1.1f, nset);
@@ -1300,7 +1300,7 @@ static void tab_build(struct nk_context *ctx, float h)
     log_view(ctx, h - used - 8, true);
 }
 
-/* v2i: the launcher's own settings (launcher.ini), saved at once (Miggas) */
+/* v2i: the launcher's own settings (launcher.ini), saved at once */
 static void tab_launcher(struct nk_context *ctx, float h)
 {
     (void)h;
@@ -1353,8 +1353,8 @@ static void tab_update(struct nk_context *ctx, float h)
     bool busy = job_busy();
     {
         /* v3: the launcher's line, then the three buttons side by side as
-         * on Play (Miggas). Update Project is grey when the project is known
-         * to be up to date; no Cancel (Miggas). */
+         * on Play. Update Project is grey when the project is known
+         * to be up to date; no Cancel. */
         const char *ln = launcher_newer();
         char lt[160];
         nk_layout_row_dynamic(ctx, s_row, 1);
@@ -1426,7 +1426,7 @@ static void tab_debug(struct nk_context *ctx, float h)
         s_trace_until = SDL_GetTicks() + 5000;
         snprintf(s_message, sizeof s_message, "Tracing one frame: [FTRACE] lines in the log.");
     }
-    /* v3c: the whole shader cache (Idea by Miggas): OpenGL's and Vulkan's
+    /* v3c: the whole shader cache: OpenGL's and Vulkan's
      * shaders, pipelines and recipes, made again as the game needs them */
     if (button(ctx, "Delete shader_cache", !busy && is_dir(sc))) {
         if (remove_tree(sc) && !is_dir(sc))

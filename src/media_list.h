@@ -1,5 +1,5 @@
 /* media_list.h -- v2y: every file of the game's Media folder, by release
- * (Miggas's listings of the six discs), for Play > Verify files. One path a
+ * (the listings of the six discs), for Play > Verify files. One path a
  * line, "/" between folders, compared ignoring case. The NTSC releases (North
  * America, Japan and their Sega GT 2002 + JSRF discs) have the same files;
  * PAL has those and the ones below. The combo discs' other files (the Sega GT
