@@ -3,6 +3,8 @@
 #define PORT_VC7_STDEXCEPT
 #include <string>
 namespace std {
+// In a namespace of their own inside std, so they never meet the toolchain's C++ runtime's classes.
+inline namespace __vc7 {
 class exception {
 public:
 	exception() {}
@@ -26,5 +28,6 @@ public:
 private:
 	string _Str;
 };
+}
 }
 #endif

@@ -12,12 +12,12 @@ inline void *operator new(size_t, void *where) throw() { return where; }
 inline void operator delete(void *, void *) throw() {}
 #endif
 namespace std {
-struct nothrow_t {};
-extern const nothrow_t nothrow;
+inline namespace __vc7 {
 class bad_alloc {
 public:
 	virtual ~bad_alloc() {}
 	virtual const char *what() const { return "bad allocation"; }
 };
+}
 }
 #endif

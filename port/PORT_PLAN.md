@@ -84,8 +84,33 @@ Changes inside `port/jet2/` (all marked `// port:`):
 | `MUSASHI/CEventGroup.cpp` | `void *` to `LPSECURITY_ATTRIBUTES` cast for `CreateEventA` |
 | `MUSASHI/MGameGL.cpp` | `MultiplyForShader`: the same products in C (the asm takes a global's address with `offset`, which clang's MS asm can't) |
 | `CRI/cri_ext.h` | three prototypes made unprototyped: the CRI objects define them with their own pointer types |
+| `JSRF/Mission/ObjectiveGroup.cpp`, `JSRF/Effect/CLightingAction.cpp`, `JSRF/Player/PlayerHelpers.cpp`, `JSRF/Stage/CPointRegistry.cpp`, `JSRF/Stage/CSysTagManager.cpp`, `JSRF/Hud/CTextRenderer.cpp`, `JSRF/Hud/CMessageWindowManager.cpp`, `JSRF/Menu/VersusTagSaves.cpp` | 17 functions defined `inline` in one unit and called from others (VC7 kept a body; clang inlines every use and keeps none): not inline in the port |
 
 `JSRF/Jet2.cpp` (`void main`) is not compiled: the port has its own entry.
+
+## How the port is linked
+
+`port/build_port.sh [zig] [build dir]` compiles the 476 sources and ours and links
+`jsrf_port.exe` (Windows, x86) with lld. Ours:
+
+- `port/src/MUSASHI/MatrixStack.cpp`: the matrix stack of `MatrixStack.asm` and
+  `MatrixQuaternions.asm` (34 functions) in C++ with SSE intrinsics, operation for
+  operation, so the results are the same to the bit (the game's `LookAt` and
+  `InverseMatrix` use the CPU's `rsqrtss`/`rcpss` approximations, kept). Checked
+  against plain matrix maths (`MultiMatrix` exact; inverse, rotations, quaternion,
+  look-at as expected).
+- `port/src/folded.c`, written by `port/tools/folded.py` from `JSRF/aliases.asm`: the
+  26 names the original's linker folded onto one body, as `/alternatename` directives
+  for lld (as MSVC's link did), the names matched between the two manglings.
+- `port/src/MUSASHI/ClassFactory*.cpp`: the shared `QueryInterface` of seven class
+  factories, so that their vtables are made (with the Itanium ABI a vtable goes with
+  the first out-of-line virtual function).
+- `port/host/`: the entry (`main.cpp`, as `Jet2.cpp`), the log (`jsrf_port.log`), the
+  data the game takes from the Xbox libraries (`xbox_data.cpp`: D3D's state arrays and
+  tables, device tables, interface ids), contiguous memory (`xbox_memory.cpp`) and
+  `xbox_stubs.cpp`, written by `port/tools/stubs.py`: a stub for each of the 212 Xbox
+  SDK functions not implemented yet, which logs its name the first time and returns 0.
+  Implementing one in another file of `port/host` takes it out of the stubs.
 
 ## Status
 
@@ -118,10 +143,15 @@ Changes inside `port/jet2/` (all marked `// port:`):
       `DWORDGetters::GetFirstDWORDMember`...): to be given as aliases or small bodies;
     - seven factory vtables (`CSoundFactory`, `CStreamFactory`...) to look into.
 
+- (2026-11-30) **It links**: `jsrf_port.exe`, 3.1 MB, Windows x86, from 486 objects. The
+  Xbox SDK is stubs, so it does not run the game yet; nothing here can run a Windows
+  program (no Wine), so the first runs are on Windows.
+
 ## Next
 
-1. Linking: the matrix stack in C, the folded names, the factory vtables; then stubs
-   for the Xbox APIs that do nothing yet, so the game links into one Windows (x86)
-   program and starts.
-2. Stage 2: the Xbox libraries for real, from the recomp's kernel layer, with the
-   game's memory at its own addresses.
+1. Run it on Windows and follow `jsrf_port.log`: what the game calls first and where
+   it stops.
+2. Stage 2, in the order the game needs them: files (the game opens `D:\Media\...`,
+   `Z:\` for its cache, `X:\` for saves; mapped to the game folder and the recomp's
+   save and cache folders), threads and events, XInput (to SDL or XInput), then the
+   graphics start-up (`Direct3DCreate8`, `Direct3D_CreateDevice`) as the way into stage 3.
