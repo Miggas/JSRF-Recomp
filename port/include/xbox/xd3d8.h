@@ -371,7 +371,7 @@ extern "C" {
 #endif
 
 /* state the titles write straight into */
-extern DWORD D3D__RenderState[82];
+extern DWORD D3D__RenderState[146];   /* every state, D3DRS_MAX of them */
 extern DWORD D3D__TextureState[4][32];
 extern DWORD D3D__DirtyFlags;
 extern WORD *D3D__IndexData;
