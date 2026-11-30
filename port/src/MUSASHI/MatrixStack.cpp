@@ -143,7 +143,7 @@ void __fastcall Rotate(MGLROTATE * rotation) {
 	float * s = g_lpMatrixStackBase;
 	g_MMatrixScratchVectors[0][0] = cs;
 	__m128 axis = _mm_loadu_ps((const float *)rotation);   // lane 3 is the angle's bits, as in the original
-	__m128 t = _mm_mul_ps(_mm_sub_ps(_mm_load_ps((const float *)g_lpMMatrix1Vector), Splat(cs)), axis);
+	__m128 t = _mm_mul_ps(_mm_sub_ps(_mm_loadu_ps((const float *)g_lpMMatrix1Vector), Splat(cs)), axis);
 	SetRow(s, 3, _mm_mul_ps(Splat(sn), axis));
 	SetRow(s, 0, _mm_mul_ps(SplatLane0(axis), t));
 	SetRow(s, 1, _mm_mul_ps(_mm_shuffle_ps(axis, axis, 0x55), t));
@@ -211,7 +211,7 @@ static void LookAtX(float * l, float a, float b, float c) {
 
 // Moves the current matrix by -from, then turns it to look along to - from (with the hardware's
 // reciprocal square roots), then rolls it by angle. The three turns go through the static matrix
-// *g_lpMMatrixLookAt, whose fourth row and column are left as they are.
+// the static matrix at g_lpMMatrixLookAt, whose fourth row and column are left as they are.
 void __fastcall LookAt(float * from, float * to, int angle) {
 	float * c = Current();
 	float (*sv)[4] = g_MMatrixScratchVectors;
@@ -222,7 +222,9 @@ void __fastcall LookAt(float * from, float * to, int angle) {
 	sv[1][2] = dx; sv[0][1] = dy; sv[1][0] = dz;
 	float dx2 = dx * dx, dy2 = dy * dy, dz2 = dz * dz;
 	sv[1][3] = dx2; sv[0][2] = dy2; sv[1][1] = dz2;
-	float * l = *g_lpMMatrixLookAt;
+	// g_lpMMatrixLookAt is declared float ** but holds the matrix's own address (g_identityFloats):
+	// the original loads it and writes the floats there
+	float * l = (float *)g_lpMMatrixLookAt;
 	float r = Rsqrt(dx2 + dz2);
 	if (!_mm_comigt_ss(_mm_set_ss(r), _mm_set_ss(g_fThrees[0]))) {
 		sv[0][3] = Rcp(r);
