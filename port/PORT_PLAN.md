@@ -176,11 +176,17 @@ Changes inside `port/jet2/` (all marked `// port:`):
   (into stubs) until the window is closed, no crash, no stall. The window shows only the
   clear colours.
 
+- (2026-11-30) **p12, drawing wired up** (untested): the game's Direct3D calls go to the
+  Xbox's own D3D library (decomp, `-mrtd`). Its register accesses are hooked
+  (`src/XDK/nv2a_bridge.cpp`); a PUT write runs the push buffer through the recomp's decoder
+  and OpenGL renderer (`nv2a_pb_run`) into fb_present's window. Xbox RAM: a 64 MB arena at
+  0x80000000, registers at 0xFD000000 (large-address-aware: 64-bit Windows only). A thread
+  calls the library's VBlank at 59.94 Hz. The renderer's own output goes into
+  `jsrf_port.log`. Build fails on lld's stdcall-to-cdecl fix-ups (one was found: a `-mrtd`
+  file calling the renderer's C functions).
+
 ## Next
 
-1. Stage 3, drawing: the Direct3D calls the game makes (draws, render and texture states,
-   vertex and pixel shaders, textures) to the renderer's backends.
-2. Stage 2, in the order the game needs them: files (the game opens `D:\Media\...`,
-   `Z:\` for its cache, `X:\` for saves; mapped to the game folder and the recomp's
-   save and cache folders), threads and events, XInput (to SDL or XInput), then the
-   graphics start-up (`Direct3DCreate8`, `Direct3D_CreateDevice`) as the way into stage 3.
+1. Stage 3, drawing: test p12, then fix what the renderer shows (or doesn't) from the
+   logs: push-buffer contents, surfaces, textures, the semaphore and VBlank pacing.
+2. Stage 2 leftovers: sound (DirectSound is silent), the `X*` section/launch functions.
