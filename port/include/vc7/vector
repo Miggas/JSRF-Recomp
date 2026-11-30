@@ -1,0 +1,168 @@
+// port/include/vc7/vector -- std::vector with VC7's layout: allocator word, first, last, end (16 bytes).
+#ifndef PORT_VC7_VECTOR
+#define PORT_VC7_VECTOR
+#include "vc7_memory.h"
+namespace std {
+template<class T, class A = allocator<T> >
+class vector {
+public:
+	typedef T value_type; typedef size_t size_type; typedef ptrdiff_t difference_type;
+	typedef T &reference; typedef const T &const_reference; typedef T *pointer; typedef const T *const_pointer;
+	typedef A allocator_type;
+
+	class const_iterator {
+	public:
+		typedef random_access_iterator_tag iterator_category;
+		typedef T value_type; typedef ptrdiff_t difference_type; typedef const T *pointer; typedef const T &reference;
+		const_iterator() : _Myptr(0) {}
+		explicit const_iterator(T *p) : _Myptr(p) {}
+		const T &operator*() const { return *_Myptr; }
+		const T *operator->() const { return _Myptr; }
+		const_iterator &operator++() { ++_Myptr; return *this; }
+		const_iterator operator++(int) { const_iterator t = *this; ++_Myptr; return t; }
+		const_iterator &operator--() { --_Myptr; return *this; }
+		const_iterator operator--(int) { const_iterator t = *this; --_Myptr; return t; }
+		const_iterator &operator+=(difference_type n) { _Myptr += n; return *this; }
+		const_iterator &operator-=(difference_type n) { _Myptr -= n; return *this; }
+		const_iterator operator+(difference_type n) const { return const_iterator(_Myptr + n); }
+		const_iterator operator-(difference_type n) const { return const_iterator(_Myptr - n); }
+		difference_type operator-(const const_iterator &o) const { return _Myptr - o._Myptr; }
+		const T &operator[](difference_type n) const { return _Myptr[n]; }
+		bool operator==(const const_iterator &o) const { return _Myptr == o._Myptr; }
+		bool operator!=(const const_iterator &o) const { return _Myptr != o._Myptr; }
+		bool operator<(const const_iterator &o) const { return _Myptr < o._Myptr; }
+		bool operator>(const const_iterator &o) const { return _Myptr > o._Myptr; }
+		bool operator<=(const const_iterator &o) const { return _Myptr <= o._Myptr; }
+		bool operator>=(const const_iterator &o) const { return _Myptr >= o._Myptr; }
+		T *_Myptr;
+	};
+	class iterator : public const_iterator {
+	public:
+		typedef T *pointer; typedef T &reference;
+		iterator() {}
+		explicit iterator(T *p) : const_iterator(p) {}
+		T &operator*() const { return *this->_Myptr; }
+		T *operator->() const { return this->_Myptr; }
+		iterator &operator++() { ++this->_Myptr; return *this; }
+		iterator operator++(int) { iterator t = *this; ++this->_Myptr; return t; }
+		iterator &operator--() { --this->_Myptr; return *this; }
+		iterator operator--(int) { iterator t = *this; --this->_Myptr; return t; }
+		iterator &operator+=(difference_type n) { this->_Myptr += n; return *this; }
+		iterator &operator-=(difference_type n) { this->_Myptr -= n; return *this; }
+		iterator operator+(difference_type n) const { return iterator(this->_Myptr + n); }
+		iterator operator-(difference_type n) const { return iterator(this->_Myptr - n); }
+		difference_type operator-(const const_iterator &o) const { return this->_Myptr - o._Myptr; }
+		T &operator[](difference_type n) const { return this->_Myptr[n]; }
+	};
+
+	vector() : _Myfirst(0), _Mylast(0), _Myend(0) {}
+	explicit vector(size_type n, const T &v = T()) : _Myfirst(0), _Mylast(0), _Myend(0) { insert(end(), n, v); }
+	vector(const vector &o) : _Myfirst(0), _Mylast(0), _Myend(0) { _Append(o._Myfirst, o._Mylast); }
+	template<class It> vector(It first, It last) : _Myfirst(0), _Mylast(0), _Myend(0) { for (; first != last; ++first) push_back(*first); }
+	~vector() { _Tidy(); }
+	vector &operator=(const vector &o) {
+		if (this != &o) { clear(); _Append(o._Myfirst, o._Mylast); }
+		return *this;
+	}
+
+	iterator begin() { return iterator(_Myfirst); }
+	const_iterator begin() const { return const_iterator(_Myfirst); }
+	iterator end() { return iterator(_Mylast); }
+	const_iterator end() const { return const_iterator(_Mylast); }
+	size_type size() const { return _Myfirst ? (size_type)(_Mylast - _Myfirst) : 0; }
+	size_type capacity() const { return _Myfirst ? (size_type)(_Myend - _Myfirst) : 0; }
+	size_type max_size() const { return (size_type)-1 / sizeof(T); }
+	bool empty() const { return size() == 0; }
+	T &operator[](size_type i) { return _Myfirst[i]; }
+	const T &operator[](size_type i) const { return _Myfirst[i]; }
+	T &at(size_type i) { return _Myfirst[i]; }
+	const T &at(size_type i) const { return _Myfirst[i]; }
+	T &front() { return *_Myfirst; }
+	const T &front() const { return *_Myfirst; }
+	T &back() { return _Mylast[-1]; }
+	const T &back() const { return _Mylast[-1]; }
+	allocator_type get_allocator() const { return A(); }
+
+	void reserve(size_type n) { if (n > capacity()) _Grow_to(n); }
+	void resize(size_type n, T v = T()) {
+		if (n < size()) erase(begin() + n, end());
+		else insert(end(), n - size(), v);
+	}
+	void push_back(const T &v) {
+		if (_Mylast == _Myend) { T copy(v); _Grow_to(_Next_cap(size() + 1)); ::new ((void *)_Mylast) T(copy); }
+		else ::new ((void *)_Mylast) T(v);
+		++_Mylast;
+	}
+	void pop_back() { if (!empty()) { --_Mylast; _Mylast->~T(); } }
+	void clear() { erase(begin(), end()); }
+	void swap(vector &o) { std::swap(_Myfirst, o._Myfirst); std::swap(_Mylast, o._Mylast); std::swap(_Myend, o._Myend); }
+
+	iterator insert(iterator pos, const T &v) {
+		size_type off = pos._Myptr - _Myfirst;
+		insert(pos, (size_type)1, v);
+		return iterator(_Myfirst + off);
+	}
+	void insert(iterator pos, size_type n, const T &v) {
+		if (n == 0) return;
+		size_type off = _Myfirst ? (size_type)(pos._Myptr - _Myfirst) : 0;
+		T copy(v);
+		if (size() + n > capacity()) _Grow_to(_Next_cap(size() + n));
+		T *p = _Myfirst + off;
+		for (T *q = _Mylast; q != p; ) { --q; ::new ((void *)(q + n)) T(*q); q->~T(); }
+		for (size_type i = 0; i < n; ++i) ::new ((void *)(p + i)) T(copy);
+		_Mylast += n;
+	}
+	template<class It> void insert(iterator pos, It first, It last) {
+		size_type off = _Myfirst ? (size_type)(pos._Myptr - _Myfirst) : 0;
+		for (; first != last; ++first, ++off) insert(iterator(_Myfirst + off), *first);
+	}
+	iterator erase(iterator pos) { return erase(pos, pos + 1); }
+	iterator erase(iterator first, iterator last) {
+		if (first._Myptr != last._Myptr) {
+			T *d = std::copy(last._Myptr, _Mylast, first._Myptr);
+			for (T *q = d; q != _Mylast; ++q) q->~T();
+			_Mylast = d;
+		}
+		return first;
+	}
+	template<class It> void assign(It first, It last) { clear(); for (; first != last; ++first) push_back(*first); }
+	void assign(size_type n, const T &v) { clear(); insert(end(), n, v); }
+
+	_Alloc_word _Alval;   // +0x0 the allocator's word
+	T *_Myfirst;          // +0x4
+	T *_Mylast;           // +0x8
+	T *_Myend;            // +0xC
+private:
+	size_type _Next_cap(size_type need) const {
+		size_type c = capacity();
+		c = c + c / 2;
+		return c < need ? need : c;
+	}
+	void _Grow_to(size_type n) {
+		T *p = (T *)::operator new(n * sizeof(T));
+		T *d = p;
+		for (T *q = _Myfirst; q != _Mylast; ++q, ++d) { ::new ((void *)d) T(*q); q->~T(); }
+		if (_Myfirst) ::operator delete(_Myfirst);
+		_Mylast = d; _Myfirst = p; _Myend = p + n;
+	}
+	void _Append(const T *first, const T *last) {
+		if (first == last) return;
+		reserve(size() + (last - first));
+		for (; first != last; ++first, ++_Mylast) ::new ((void *)_Mylast) T(*first);
+	}
+	void _Tidy() {
+		if (_Myfirst) {
+			for (T *q = _Myfirst; q != _Mylast; ++q) q->~T();
+			::operator delete(_Myfirst);
+		}
+		_Myfirst = _Mylast = _Myend = 0;
+	}
+};
+template<class T, class A> inline bool operator==(const vector<T, A> &a, const vector<T, A> &b) {
+	if (a.size() != b.size()) return false;
+	for (size_t i = 0; i < a.size(); ++i) if (!(a[i] == b[i])) return false;
+	return true;
+}
+template<class T, class A> inline bool operator!=(const vector<T, A> &a, const vector<T, A> &b) { return !(a == b); }
+}
+#endif

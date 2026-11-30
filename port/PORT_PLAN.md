@@ -20,8 +20,10 @@ can go straight to our renderer.
   from what the code uses.
 - No game files in the repo; players use their own copy, as with the recomp.
 - Jet2 is CC0: its source may be used as is. It is kept apart in `port/jet2/` so it
-  can be updated from upstream; our changes go in `port/src/` (files laid over it)
-  and `port/host/`.
+  can be updated from upstream. New code goes in `port/include/`, `port/src/` and
+  `port/host/`; changes inside `port/jet2/` are kept few and small, each marked
+  `// port:` (or under `#ifdef JSRF_PORT` where VC7's version should stay readable),
+  and listed below, so an update from upstream can carry them over.
 
 ## Stages
 
@@ -50,6 +52,41 @@ can go straight to our renderer.
 6. Later: 64-bit and ARM (the pointers in data widened), higher frame rates
    (interpolated drawing, logic kept at 60 Hz), modern-compiler optimisation.
 
+## How the game's code is compiled
+
+`port/tools/probe.sh` (Zig's clang, `-target x86-windows-gnu`):
+
+- `-DJSRF_PORT -fms-extensions -w`; C++ with `-nostdinc++` and the C files as `-std=gnu89`
+  (CRI's code is C89 with undeclared calls).
+- `port/include/`: `xtl.h` (MinGW's `windows.h` and `unknwn.h`, lean, then ours),
+  `xbox/xd3d8.h` (Direct3D 8 for Xbox: the resource layouts, the Xbox numbering of
+  formats, primitives and states, the flat `D3DDevice_*` API with the signatures of the
+  decomp's library, and the state arrays the game writes into: `D3D__RenderState`,
+  `D3D__TextureState`, `D3D__DirtyFlags`, `D3DSIMPLERENDERSTATEENCODE`...),
+  `xbox/xdsound.h` (DirectSound for Xbox: the C entry points, mix bins, I3DL2, the
+  effects image), `xbox/xapi.h` (XInput, memory units, saves, launch data, console
+  settings, save signatures), `xgraphics.h`.
+- `port/include/vc7/`: `<vector>`, `<list>`, `<string>`, `<stdexcept>`, `<new>` with the
+  member layouts of Visual C++ 7's library (an empty allocator word first: vector 16
+  bytes, list 12, string 28). The game's structures embed these at fixed offsets and
+  check them with size asserts, and its code calls VC7 internals (`_Mynode()`).
+- `port/include/port_prelude.h` (`-include`) with clang's `-fno-wchar`: VC7's
+  `wchar_t` was `unsigned short`, and the code uses both names for one type.
+
+Changes inside `port/jet2/` (all marked `// port:`):
+
+| File | Why |
+|---|---|
+| `JSRF/Files/PlayerFileLoaders.cpp`, `JSRF/Stage/CStageObjectSet.cpp` | VC7 kept a `for` loop's variable after the loop; declared ahead (CStageObjectSet relies on `k` being 16 after its loop) |
+| `JSRF/Files/FileManager.cpp`, `JSRF/Player/PlayerMethodsTwo.cpp`, `JSRF/Player/PlayerPartSettings.cpp`, `JSRF/Sound/CSoundSources.cpp` | a `goto` jumps past an initialised variable (VC7 allowed it): declaration and assignment split |
+| `JSRF/Actor/ThrownPickup.cpp` | a second declaration of `PopMatrix` with `throw()` (a matching trick) left out |
+| `JSRF/Mission/CMission.cpp` | `pointer > 0` made an unsigned compare, as VC7 compiled it |
+| `MUSASHI/CEventGroup.cpp` | `void *` to `LPSECURITY_ATTRIBUTES` cast for `CreateEventA` |
+| `MUSASHI/MGameGL.cpp` | `MultiplyForShader`: the same products in C (the asm takes a global's address with `offset`, which clang's MS asm can't) |
+| `CRI/cri_ext.h` | three prototypes made unprototyped: the CRI objects define them with their own pointer types |
+
+`JSRF/Jet2.cpp` (`void main`) is not compiled: the port has its own entry.
+
 ## Status
 
 - (2026-11-30) Branch made; Jet2 imported (953 objects: 477 game, MUSASHI and CRI
@@ -66,10 +103,25 @@ can go straight to our renderer.
   - then smaller C++ points: `using` declarations clashing with MinGW's C library (119),
     `goto` over an initialisation (17, VC7 allowed it), 11 headers not found.
 
+- (2026-11-30) **Stage 1 done: all 476 game, MUSASHI and CRI sources compile** with our
+  headers (the 477th is `Jet2.cpp`, replaced by the port's entry).
+- What the objects need that none of them define (`port/tools/missing.sh`), 380 symbols:
+  - Direct3D 8 (Xbox): 110 (`D3DDevice_*`, `D3DResource_*`, `Direct3D_*`, the state
+    arrays and tables);
+  - DirectSound (Xbox): 53; XAPI and XGraphics: 28 (XInput, saves, memory units,
+    signatures, launch, `XG*Header`, `XGCompressRect`);
+  - Win32 and the C library: 114, which MinGW gives;
+  - the game's own C++ that is not in C++ sources (75, less the C++ runtime's):
+    - `MUSASHI/MatrixStack.asm` and `MatrixQuaternions.asm` (2,000 lines of MASM: the
+      matrix stack, `PushMatrix`, `Rotate*`, `TransformVertices`...): to be written in C;
+    - `JSRF/aliases.asm`: names the linker folded onto one body (`LTCG::Nop0Arg`,
+      `DWORDGetters::GetFirstDWORDMember`...): to be given as aliases or small bodies;
+    - seven factory vtables (`CSoundFactory`, `CStreamFactory`...) to look into.
+
 ## Next
 
-1. `port/include/xtl.h` and its parts: Direct3D 8 (Xbox), DirectSound (Xbox), XInput,
-   XAPI, written from what the code uses (the decomp's XDK headers as a start).
-2. Every game, MUSASHI and CRI source compiling (`port/tools/probe.sh` at 477 of 477).
-3. Then linking: the list of what the game needs from the Xbox libraries, which is
-   stage 2's work list.
+1. Linking: the matrix stack in C, the folded names, the factory vtables; then stubs
+   for the Xbox APIs that do nothing yet, so the game links into one Windows (x86)
+   program and starts.
+2. Stage 2: the Xbox libraries for real, from the recomp's kernel layer, with the
+   game's memory at its own addresses.

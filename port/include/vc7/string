@@ -1,0 +1,69 @@
+// port/include/vc7/string -- std::string with VC7's layout: allocator word, a 16 byte buffer that
+// holds the text up to 15 characters (or a pointer to it), size, reserve (28 bytes).
+#ifndef PORT_VC7_STRING
+#define PORT_VC7_STRING
+#include "vc7_memory.h"
+namespace std {
+template<class C> struct char_traits {
+	static size_t length(const C *s) { size_t n = 0; while (s[n]) ++n; return n; }
+};
+template<class C, class Tr = char_traits<C>, class A = allocator<C> >
+class basic_string {
+public:
+	typedef size_t size_type;
+	enum { _BUF_SIZE = 16 / sizeof(C) < 1 ? 1 : 16 / sizeof(C) };
+	static const size_type npos = (size_type)-1;
+
+	basic_string() : _Mysize(0), _Myres(_BUF_SIZE - 1) { _Bx._Buf[0] = 0; }
+	basic_string(const C *s) : _Mysize(0), _Myres(_BUF_SIZE - 1) { _Bx._Buf[0] = 0; assign(s, Tr::length(s)); }
+	basic_string(const C *s, size_type n) : _Mysize(0), _Myres(_BUF_SIZE - 1) { _Bx._Buf[0] = 0; assign(s, n); }
+	basic_string(const basic_string &o) : _Mysize(0), _Myres(_BUF_SIZE - 1) { _Bx._Buf[0] = 0; assign(o.c_str(), o.size()); }
+	~basic_string() { if (_Myres >= _BUF_SIZE) ::operator delete(_Bx._Ptr); }
+	basic_string &operator=(const basic_string &o) { if (this != &o) assign(o.c_str(), o.size()); return *this; }
+	basic_string &operator=(const C *s) { return assign(s, Tr::length(s)); }
+	basic_string &assign(const C *s, size_type n) {
+		if (n > _Myres) {
+			C *p = (C *)::operator new((n + 1) * sizeof(C));
+			if (_Myres >= _BUF_SIZE) ::operator delete(_Bx._Ptr);
+			_Bx._Ptr = p; _Myres = n;
+		}
+		C *d = _Myptr();
+		memmove(d, s, n * sizeof(C));
+		d[n] = 0; _Mysize = n;
+		return *this;
+	}
+	basic_string &operator+=(const C *s) {
+		basic_string t(*this); size_type n = Tr::length(s);
+		C *buf = (C *)::operator new((t.size() + n + 1) * sizeof(C));
+		memcpy(buf, t.c_str(), t.size() * sizeof(C)); memcpy(buf + t.size(), s, n * sizeof(C));
+		assign(buf, t.size() + n); ::operator delete(buf);
+		return *this;
+	}
+	int compare(const C *s) const {
+		size_type n = Tr::length(s), m = _Mysize < n ? _Mysize : n;
+		for (size_type i = 0; i < m; ++i) if (_Myptr()[i] != s[i]) return _Myptr()[i] < s[i] ? -1 : 1;
+		return _Mysize < n ? -1 : _Mysize > n ? 1 : 0;
+	}
+	int compare(const basic_string &o) const { return compare(o.c_str()); }
+	const C *c_str() const { return _Myptr(); }
+	const C *data() const { return _Myptr(); }
+	size_type size() const { return _Mysize; }
+	size_type length() const { return _Mysize; }
+	bool empty() const { return _Mysize == 0; }
+	void clear() { _Mysize = 0; _Myptr()[0] = 0; }
+	C &operator[](size_type i) { return _Myptr()[i]; }
+	const C &operator[](size_type i) const { return _Myptr()[i]; }
+
+	_Alloc_word _Alval;                          // +0x00
+	union _Bxty { C _Buf[_BUF_SIZE]; C *_Ptr; } _Bx;   // +0x04
+	size_type _Mysize;                           // +0x14
+	size_type _Myres;                            // +0x18
+private:
+	C *_Myptr() { return _Myres >= _BUF_SIZE ? _Bx._Ptr : _Bx._Buf; }
+	const C *_Myptr() const { return _Myres >= _BUF_SIZE ? _Bx._Ptr : _Bx._Buf; }
+};
+template<class C, class Tr, class A> inline bool operator==(const basic_string<C, Tr, A> &a, const C *b) { return strcmp(a.c_str(), b) == 0; }
+typedef basic_string<char> string;
+typedef basic_string<wchar_t> wstring;
+}
+#endif

@@ -1,0 +1,23 @@
+// port/include/vc7/new -- <new> for the game's code: the allocation functions and placement new.
+#ifndef PORT_VC7_NEW
+#define PORT_VC7_NEW
+#include <stddef.h>
+void *operator new(size_t);
+void *operator new[](size_t);
+void operator delete(void *) throw();
+void operator delete[](void *) throw();
+#ifndef __PLACEMENT_NEW_INLINE
+#define __PLACEMENT_NEW_INLINE
+inline void *operator new(size_t, void *where) throw() { return where; }
+inline void operator delete(void *, void *) throw() {}
+#endif
+namespace std {
+struct nothrow_t {};
+extern const nothrow_t nothrow;
+class bad_alloc {
+public:
+	virtual ~bad_alloc() {}
+	virtual const char *what() const { return "bad allocation"; }
+};
+}
+#endif

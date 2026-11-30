@@ -1,0 +1,106 @@
+// port/include/vc7/list -- std::list with VC7's layout: allocator word, head node, size (12 bytes);
+// a node is next, previous, value.
+#ifndef PORT_VC7_LIST
+#define PORT_VC7_LIST
+#include "vc7_memory.h"
+namespace std {
+template<class T, class A = allocator<T> >
+class list {
+public:
+	struct _Node { _Node *_Next; _Node *_Prev; T _Myval; };
+	typedef _Node *_Nodeptr;
+	typedef T value_type; typedef size_t size_type; typedef ptrdiff_t difference_type;
+	typedef T &reference; typedef const T &const_reference; typedef A allocator_type;
+
+	class const_iterator {
+	public:
+		typedef bidirectional_iterator_tag iterator_category;
+		typedef T value_type; typedef ptrdiff_t difference_type; typedef const T *pointer; typedef const T &reference;
+		const_iterator() : _Ptr(0) {}
+		explicit const_iterator(_Nodeptr p) : _Ptr(p) {}
+		const T &operator*() const { return _Ptr->_Myval; }
+		const T *operator->() const { return &_Ptr->_Myval; }
+		const_iterator &operator++() { _Ptr = _Ptr->_Next; return *this; }
+		const_iterator operator++(int) { const_iterator t = *this; _Ptr = _Ptr->_Next; return t; }
+		const_iterator &operator--() { _Ptr = _Ptr->_Prev; return *this; }
+		const_iterator operator--(int) { const_iterator t = *this; _Ptr = _Ptr->_Prev; return t; }
+		bool operator==(const const_iterator &o) const { return _Ptr == o._Ptr; }
+		bool operator!=(const const_iterator &o) const { return _Ptr != o._Ptr; }
+		_Nodeptr _Mynode() const { return _Ptr; }
+		_Nodeptr _Ptr;
+	};
+	class iterator : public const_iterator {
+	public:
+		typedef T *pointer; typedef T &reference;
+		iterator() {}
+		explicit iterator(_Nodeptr p) : const_iterator(p) {}
+		T &operator*() const { return this->_Ptr->_Myval; }
+		T *operator->() const { return &this->_Ptr->_Myval; }
+		iterator &operator++() { this->_Ptr = this->_Ptr->_Next; return *this; }
+		iterator operator++(int) { iterator t = *this; this->_Ptr = this->_Ptr->_Next; return t; }
+		iterator &operator--() { this->_Ptr = this->_Ptr->_Prev; return *this; }
+		iterator operator--(int) { iterator t = *this; this->_Ptr = this->_Ptr->_Prev; return t; }
+	};
+
+	list() : _Myhead(_Buynode()), _Mysize(0) {}
+	list(const list &o) : _Myhead(_Buynode()), _Mysize(0) { for (const_iterator i = o.begin(); i != o.end(); ++i) push_back(*i); }
+	~list() { clear(); ::operator delete(_Myhead); }
+	list &operator=(const list &o) {
+		if (this != &o) { clear(); for (const_iterator i = o.begin(); i != o.end(); ++i) push_back(*i); }
+		return *this;
+	}
+
+	iterator begin() { return iterator(_Myhead->_Next); }
+	const_iterator begin() const { return const_iterator(_Myhead->_Next); }
+	iterator end() { return iterator(_Myhead); }
+	const_iterator end() const { return const_iterator(_Myhead); }
+	size_type size() const { return _Mysize; }
+	bool empty() const { return _Mysize == 0; }
+	T &front() { return _Myhead->_Next->_Myval; }
+	const T &front() const { return _Myhead->_Next->_Myval; }
+	T &back() { return _Myhead->_Prev->_Myval; }
+	const T &back() const { return _Myhead->_Prev->_Myval; }
+
+	void push_front(const T &v) { insert(begin(), v); }
+	void push_back(const T &v) { insert(end(), v); }
+	void pop_front() { erase(begin()); }
+	void pop_back() { erase(--end()); }
+	iterator insert(iterator pos, const T &v) {
+		_Nodeptr at = pos._Ptr;
+		_Nodeptr n = (_Nodeptr)::operator new(sizeof(_Node));
+		::new ((void *)&n->_Myval) T(v);
+		n->_Next = at; n->_Prev = at->_Prev;
+		at->_Prev->_Next = n; at->_Prev = n;
+		++_Mysize;
+		return iterator(n);
+	}
+	iterator erase(iterator pos) {
+		_Nodeptr n = pos._Ptr;
+		if (n == _Myhead) return pos;
+		_Nodeptr next = n->_Next;
+		n->_Prev->_Next = next; next->_Prev = n->_Prev;
+		n->_Myval.~T();
+		::operator delete(n);
+		--_Mysize;
+		return iterator(next);
+	}
+	iterator erase(iterator first, iterator last) { while (first != last) first = erase(first); return last; }
+	void clear() { erase(begin(), end()); }
+	void remove(const T &v) {
+		for (iterator i = begin(); i != end(); ) { if (*i == v) i = erase(i); else ++i; }
+	}
+	void swap(list &o) { std::swap(_Myhead, o._Myhead); std::swap(_Mysize, o._Mysize); }
+	void splice(iterator pos, list &o) { while (!o.empty()) { insert(pos, o.front()); o.pop_front(); } }
+
+	_Alloc_word _Alval;   // +0x0
+	_Nodeptr _Myhead;     // +0x4
+	size_type _Mysize;    // +0x8
+private:
+	static _Nodeptr _Buynode() {
+		_Nodeptr n = (_Nodeptr)::operator new(sizeof(_Node));
+		n->_Next = n; n->_Prev = n;
+		return n;
+	}
+};
+}
+#endif
