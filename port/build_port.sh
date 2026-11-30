@@ -16,7 +16,11 @@ python3 "$HERE/tools/stubs.py" "$HERE" > /dev/null
 # The game's code sees our headers only (port/include: the Xbox SDK's, port/include/vc7: a C++ library
 # with Visual C++ 7's layouts). Float maths as SSE with no contraction, so results match the original's;
 # no strict aliasing, as the decompiled code reads one type through another.
-COMMON="-target x86-windows-gnu -DJSRF_PORT -fms-extensions -w $OPT -msse2 -mfpmath=sse -ffp-contract=off \
+# -fno-auto-import: a global is addressed directly. Without it MinGW's clang loads an extern global's
+# address from a .refptr slot into a spare register, and in the decomp's MS inline asm (naked
+# functions above all) that register is not spare: SetRenderState_Simple clobbered esi, the shadow and
+# light helpers their fastcall arguments.
+COMMON="-target x86-windows-gnu -DJSRF_PORT -fms-extensions -fno-auto-import -w $OPT -msse2 -mfpmath=sse -ffp-contract=off \
  -fno-strict-aliasing -fwrapv -fno-omit-frame-pointer -fno-delete-null-pointer-checks -I$HERE/include -I$HERE/jet2/src"
 CXX="-nostdinc++ -I$HERE/include/vc7 -Xclang -fno-wchar -include $HERE/include/port_prelude.h"
 CC="-x c -std=gnu89 -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
@@ -26,7 +30,7 @@ XDK="-mrtd -Wno-c++11-narrowing"
 # The recomp's renderer (C): its own headers, glad and SDL2 (32-bit MinGW build: SDL_I686)
 RS=$(cd "$HERE/../xboxrecomp/src" && pwd)
 SDL=${SDL_I686:-/tmp/sdlm/SDL2-2.30.9/i686-w64-mingw32}
-RCC="-target x86-windows-gnu -w $OPT -msse2 -mfpmath=sse -fno-omit-frame-pointer -I$RS/kernel -I$RS -I$RS/third_party/glad/include -I$SDL/include/SDL2"
+RCC="-target x86-windows-gnu -fno-auto-import -w $OPT -msse2 -mfpmath=sse -fno-omit-frame-pointer -I$RS/kernel -I$RS -I$RS/third_party/glad/include -I$SDL/include/SDL2"
 export ZIG COMMON CXX CC XDK RCC B HERE
 
 {
