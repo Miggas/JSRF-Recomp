@@ -77,65 +77,6 @@ void WINAPI D3DDevice_SetTextureState_BorderColor(DWORD Stage, DWORD Value) { PO
 void WINAPI D3DDevice_SetTextureState_BumpEnv(DWORD Stage, DWORD Type, DWORD Value) { PORT_STUB("D3DDevice_SetTextureState_BumpEnv"); }
 void WINAPI D3DDevice_SetTextureState_ColorKeyColor(DWORD Stage, DWORD Value) { PORT_STUB("D3DDevice_SetTextureState_ColorKeyColor"); }
 void WINAPI D3DDevice_SetTextureState_TexCoordIndex(DWORD Stage, DWORD Value) { PORT_STUB("D3DDevice_SetTextureState_TexCoordIndex"); }
-HRESULT WINAPI DirectSoundCreate(LPVOID pguidDeviceId, LPDIRECTSOUND *ppDirectSound, LPUNKNOWN pUnkOuter) { PORT_STUB("DirectSoundCreate"); return E_FAIL; }
-void WINAPI DirectSoundDoWork(void) { PORT_STUB("DirectSoundDoWork"); }
-void WINAPI DirectSoundUseFullHRTF(void) { PORT_STUB("DirectSoundUseFullHRTF"); }
-void WINAPI DirectSoundUseLightHRTF(void) { PORT_STUB("DirectSoundUseLightHRTF"); }
-ULONG WINAPI IDirectSound_AddRef(LPDIRECTSOUND p) { PORT_STUB("IDirectSound_AddRef"); return (ULONG)0; }
-ULONG WINAPI IDirectSound_Release(LPDIRECTSOUND p) { PORT_STUB("IDirectSound_Release"); return (ULONG)0; }
-HRESULT WINAPI IDirectSound_GetCaps(LPDIRECTSOUND p, LPDSCAPS pdsc) { PORT_STUB("IDirectSound_GetCaps"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_CreateSoundBuffer(LPDIRECTSOUND p, LPCDSBUFFERDESC pdsbd, LPDIRECTSOUNDBUFFER *ppBuffer, LPUNKNOWN pUnkOuter) { PORT_STUB("IDirectSound_CreateSoundBuffer"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetCooperativeLevel(LPDIRECTSOUND p, HWND hWnd, DWORD dwLevel) { PORT_STUB("IDirectSound_SetCooperativeLevel"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_Compact(LPDIRECTSOUND p) { PORT_STUB("IDirectSound_Compact"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_GetSpeakerConfig(LPDIRECTSOUND p, LPDWORD pdwSpeakerConfig) { PORT_STUB("IDirectSound_GetSpeakerConfig"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_DownloadEffectsImage(LPDIRECTSOUND p, LPCVOID pvImageBuffer, DWORD dwImageSize, LPCDSEFFECTIMAGELOC pImageLoc, LPDSEFFECTIMAGEDESC *ppImageDesc) { PORT_STUB("IDirectSound_DownloadEffectsImage"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_GetEffectData(LPDIRECTSOUND p, DWORD dwEffectIndex, DWORD dwOffset, LPVOID pvData, DWORD dwDataSize) { PORT_STUB("IDirectSound_GetEffectData"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetEffectData(LPDIRECTSOUND p, DWORD dwEffectIndex, DWORD dwOffset, LPCVOID pvData, DWORD dwDataSize, DWORD dwApply) { PORT_STUB("IDirectSound_SetEffectData"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_CommitEffectData(LPDIRECTSOUND p) { PORT_STUB("IDirectSound_CommitEffectData"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetMixBinHeadroom(LPDIRECTSOUND p, DWORD dwMixBin, DWORD dwHeadroom) { PORT_STUB("IDirectSound_SetMixBinHeadroom"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetAllParameters(LPDIRECTSOUND p, LPCDS3DLISTENER pds3dl, DWORD dwApply) { PORT_STUB("IDirectSound_SetAllParameters"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetOrientation(LPDIRECTSOUND p, FLOAT xFront, FLOAT yFront, FLOAT zFront, FLOAT xTop, FLOAT yTop, FLOAT zTop, DWORD dwApply) { PORT_STUB("IDirectSound_SetOrientation"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetPosition(LPDIRECTSOUND p, FLOAT x, FLOAT y, FLOAT z, DWORD dwApply) { PORT_STUB("IDirectSound_SetPosition"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetVelocity(LPDIRECTSOUND p, FLOAT x, FLOAT y, FLOAT z, DWORD dwApply) { PORT_STUB("IDirectSound_SetVelocity"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetDistanceFactor(LPDIRECTSOUND p, FLOAT f, DWORD dwApply) { PORT_STUB("IDirectSound_SetDistanceFactor"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetDopplerFactor(LPDIRECTSOUND p, FLOAT f, DWORD dwApply) { PORT_STUB("IDirectSound_SetDopplerFactor"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetRolloffFactor(LPDIRECTSOUND p, FLOAT f, DWORD dwApply) { PORT_STUB("IDirectSound_SetRolloffFactor"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_SetI3DL2Listener(LPDIRECTSOUND p, LPCDSI3DL2LISTENER pds3dl, DWORD dwApply) { PORT_STUB("IDirectSound_SetI3DL2Listener"); return E_FAIL; }
-HRESULT WINAPI IDirectSound_CommitDeferredSettings(LPDIRECTSOUND p) { PORT_STUB("IDirectSound_CommitDeferredSettings"); return E_FAIL; }
-ULONG WINAPI IDirectSoundBuffer_AddRef(LPDIRECTSOUNDBUFFER b) { PORT_STUB("IDirectSoundBuffer_AddRef"); return (ULONG)0; }
-ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER b) { PORT_STUB("IDirectSoundBuffer_Release"); return (ULONG)0; }
-HRESULT WINAPI IDirectSoundBuffer_SetFrequency(LPDIRECTSOUNDBUFFER b, DWORD dwFrequency) { PORT_STUB("IDirectSoundBuffer_SetFrequency"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetVolume(LPDIRECTSOUNDBUFFER b, LONG lVolume) { PORT_STUB("IDirectSoundBuffer_SetVolume"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetPitch(LPDIRECTSOUNDBUFFER b, LONG lPitch) { PORT_STUB("IDirectSoundBuffer_SetPitch"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetHeadroom(LPDIRECTSOUNDBUFFER b, DWORD dwHeadroom) { PORT_STUB("IDirectSoundBuffer_SetHeadroom"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetLFO(LPDIRECTSOUNDBUFFER b, LPCDSLFODESC pLFODesc) { PORT_STUB("IDirectSoundBuffer_SetLFO"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetEG(LPDIRECTSOUNDBUFFER b, LPCDSENVELOPEDESC pEnvelopeDesc) { PORT_STUB("IDirectSoundBuffer_SetEG"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetFilter(LPDIRECTSOUNDBUFFER b, LPCDSFILTERDESC pFilter) { PORT_STUB("IDirectSoundBuffer_SetFilter"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetOutputBuffer(LPDIRECTSOUNDBUFFER b, LPDIRECTSOUNDBUFFER pOutputBuffer) { PORT_STUB("IDirectSoundBuffer_SetOutputBuffer"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetMixBins(LPDIRECTSOUNDBUFFER b, LPCDSMIXBINS pMixBins) { PORT_STUB("IDirectSoundBuffer_SetMixBins"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetMixBinVolumes(LPDIRECTSOUNDBUFFER b, LPCDSMIXBINS pMixBins) { PORT_STUB("IDirectSoundBuffer_SetMixBinVolumes"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetAllParameters(LPDIRECTSOUNDBUFFER b, LPCDS3DBUFFER pds3db, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetAllParameters"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetConeAngles(LPDIRECTSOUNDBUFFER b, DWORD dwInside, DWORD dwOutside, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetConeAngles"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetConeOrientation(LPDIRECTSOUNDBUFFER b, FLOAT x, FLOAT y, FLOAT z, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetConeOrientation"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetConeOutsideVolume(LPDIRECTSOUNDBUFFER b, LONG lVolume, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetConeOutsideVolume"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetMaxDistance(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetMaxDistance"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetMinDistance(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetMinDistance"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetMode(LPDIRECTSOUNDBUFFER b, DWORD dwMode, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetMode"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetPosition(LPDIRECTSOUNDBUFFER b, FLOAT x, FLOAT y, FLOAT z, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetPosition"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetVelocity(LPDIRECTSOUNDBUFFER b, FLOAT x, FLOAT y, FLOAT z, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetVelocity"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetDistanceFactor(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetDistanceFactor"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetDopplerFactor(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetDopplerFactor"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetRolloffFactor(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetRolloffFactor"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetI3DL2Source(LPDIRECTSOUNDBUFFER b, LPCDSI3DL2BUFFER pds3db, DWORD dwApply) { PORT_STUB("IDirectSoundBuffer_SetI3DL2Source"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_Play(LPDIRECTSOUNDBUFFER b, DWORD dwReserved1, DWORD dwReserved2, DWORD dwFlags) { PORT_STUB("IDirectSoundBuffer_Play"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_Stop(LPDIRECTSOUNDBUFFER b) { PORT_STUB("IDirectSoundBuffer_Stop"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetLoopRegion(LPDIRECTSOUNDBUFFER b, DWORD dwLoopStart, DWORD dwLoopLength) { PORT_STUB("IDirectSoundBuffer_SetLoopRegion"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_GetStatus(LPDIRECTSOUNDBUFFER b, LPDWORD pdwStatus) { PORT_STUB("IDirectSoundBuffer_GetStatus"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_GetCurrentPosition(LPDIRECTSOUNDBUFFER b, LPDWORD pdwPlayCursor, LPDWORD pdwWriteCursor) { PORT_STUB("IDirectSoundBuffer_GetCurrentPosition"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetCurrentPosition(LPDIRECTSOUNDBUFFER b, DWORD dwPlayCursor) { PORT_STUB("IDirectSoundBuffer_SetCurrentPosition"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_SetBufferData(LPDIRECTSOUNDBUFFER b, LPVOID pvBufferData, DWORD dwBufferBytes) { PORT_STUB("IDirectSoundBuffer_SetBufferData"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_Lock(LPDIRECTSOUNDBUFFER b, DWORD dwOffset, DWORD dwBytes, LPVOID *ppvAudioPtr1, LPDWORD pdwAudioBytes1, LPVOID *ppvAudioPtr2, LPDWORD pdwAudioBytes2, DWORD dwFlags) { PORT_STUB("IDirectSoundBuffer_Lock"); return E_FAIL; }
-HRESULT WINAPI IDirectSoundBuffer_Unlock(LPDIRECTSOUNDBUFFER b, LPVOID pvLock1, DWORD dwLockSize1, LPVOID pvLock2, DWORD dwLockSize2) { PORT_STUB("IDirectSoundBuffer_Unlock"); return E_FAIL; }
 DWORD WINAPI XLaunchNewImageA(LPCSTR lpTitlePath, PLAUNCH_DATA pLaunchData) { PORT_STUB("XLaunchNewImageA"); return (DWORD)0; }
 DWORD WINAPI XGetLaunchInfo(PDWORD pdwLaunchDataType, PLAUNCH_DATA pLaunchData) { PORT_STUB("XGetLaunchInfo"); return (DWORD)0; }
 PVOID WINAPI XLoadSectionA(LPCSTR pSectionName) { PORT_STUB("XLoadSectionA"); return (PVOID)0; }

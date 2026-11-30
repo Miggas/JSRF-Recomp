@@ -335,6 +335,7 @@ static D3DVIEWPORT8 g_viewport;
 static D3DGAMMARAMP g_gamma;
 static D3DPRESENT_PARAMETERS g_pp;
 static volatile LONG g_swapCount;
+static LONG g_deviceRefs;
 extern "C" long host_swap_count(void) { return g_swapCount; }
 
 static LRESULT CALLBACK WindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -479,13 +480,18 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, DWORD type, void *window, DWO
 	for (int i = 0; i < 256; i++) g_gamma.red[i] = g_gamma.green[i] = g_gamma.blue[i] = (BYTE)i;
 	CreateGameWindow(w, h);
 	StartVBlank();
+	g_deviceRefs = 1;
 	*out = (D3DDevice *)g_deviceView;
 	return S_OK;
 }
 
 HRESULT WINAPI D3DDevice_Reset(D3DPRESENT_PARAMETERS *pp) { g_pp = *pp; return S_OK; }
-ULONG WINAPI D3DDevice_AddRef(void) { return 1; }
-ULONG WINAPI D3DDevice_Release(void) { return 1; }
+ULONG WINAPI D3DDevice_AddRef(void) { return (ULONG)InterlockedIncrement(&g_deviceRefs); }
+ULONG WINAPI D3DDevice_Release(void) {
+	LONG n = InterlockedDecrement(&g_deviceRefs);
+	if (n <= 0) { g_deviceRefs = 0; return 0; }
+	return (ULONG)n;
+}
 BOOL WINAPI D3DDevice_IsBusy(void) { return FALSE; }
 
 void WINAPI D3DDevice_GetBackBuffer(INT index, DWORD type, D3DSurface **pp) {

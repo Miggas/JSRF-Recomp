@@ -5,7 +5,7 @@
 #include "port_log.h"
 #include "host.h"
 
-#define PORT_VERSION "p3"   // each build sent is kept with its PDB under this name
+#define PORT_VERSION "p4"   // each build sent is kept with its PDB under this name
 
 extern CActMan * g_lpActMan;
 
@@ -16,6 +16,7 @@ int main(int argc, char **argv) {
 	host_paths_init();
 	g_lpActMan = new CActMan(NULL, 0);
 	g_lpActMan->Init();
+	if (g_lpActMan->m_InitState < 0) port_log("the game's start-up failed: %08lx\n", (unsigned long)g_lpActMan->m_InitState);
 	g_lpActMan->Idle();
 	delete g_lpActMan;
 	port_log("JSRF native port: the game returned\n");
