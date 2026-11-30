@@ -50,14 +50,19 @@ FAIL=0
 xargs -P "$(nproc)" -I{} bash -c '
 	f={}; n=$(echo "${f#'"$HERE"'/}" | tr / _).o
 	o="$B/o/$n"
-	[ -f "$o" ] && [ "$o" -nt "$f" ] && exit 0
+	# up to date when the object is newer than its source and every header it read (the .d file)
+	if [ -f "$o" ] && [ -f "$o.d" ] && [ "$o" -nt "$f" ]; then
+		stale=0
+		for h in $(sed "s/\\\\$//; s/^[^:]*://" "$o.d"); do [ "$h" -nt "$o" ] && { stale=1; break; }; done
+		[ $stale = 0 ] && exit 0
+	fi
 	case "$f" in
 	*/xboxrecomp/*|*/host/*.c) cmd="$ZIG cc $RCC";;
 	*/XDK/*) cmd="$ZIG c++ $COMMON $CXX $XDK";;
 	*.c) cmd="$ZIG c++ $COMMON $CC";;
 	*) cmd="$ZIG c++ $COMMON $CXX";;
 	esac
-	$cmd -c -o "$o" "$f" 2> "$o.err" || { echo "FAILED: $f"; cat "$o.err" | grep error: | head -5; exit 1; }
+	$cmd -MMD -MF "$o.d" -c -o "$o" "$f" 2> "$o.err" || { echo "FAILED: $f"; cat "$o.err" | grep error: | head -5; exit 1; }
 	rm -f "$o.err"' < "$B/sources.txt" || FAIL=1
 [ $FAIL = 0 ] || { echo "compile failed"; exit 1; }
 sed "s|^$HERE/||; s|/|_|g; s|^|$B/o/|; s|$|.o|" "$B/sources.txt" > "$B/objects.txt"
