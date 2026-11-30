@@ -56,7 +56,10 @@ can go straight to our renderer.
 
 `port/tools/probe.sh` (Zig's clang, `-target x86-windows-gnu`):
 
-- `-DJSRF_PORT -fms-extensions -w`; C++ with `-nostdinc++` and the C files as `-std=gnu89`
+- `-DJSRF_PORT -fms-extensions -w`; C++ with `-nostdinc++` and cc1's `-fms-compatibility`
+  (`-Xclang`: enums are `int` as in VC7, so `eACTID_NOTINDEXED = 0xFFFFFFFF` is -1 and
+  `0 <= id` tests work; the driver's flag would also define `_MSC_VER` and break MinGW's
+  headers; `MUSASHI/DeviceLights.cpp`, with naked member functions, is built without it) and the C files as `-std=gnu89`
   (CRI's code is C89 with undeclared calls).
 - `port/include/`: `xtl.h` (MinGW's `windows.h` and `unknwn.h`, lean, then ours),
   `xbox/xd3d8.h` (Direct3D 8 for Xbox: the resource layouts, the Xbox numbering of

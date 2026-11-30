@@ -15,10 +15,12 @@ python3 "$HERE/tools/stubs.py" "$HERE" > /dev/null
 
 # The game's code sees our headers only (port/include: the Xbox SDK's, port/include/vc7: a C++ library
 # with Visual C++ 7's layouts). Float maths as SSE with no contraction, so results match the original's;
-# no strict aliasing, as the decompiled code reads one type through another.
+# no strict aliasing, as the decompiled code reads one type through another. The C++ is compiled in
+# clang's Microsoft mode (cc1's -fms-compatibility: enums are int, as VC7's, so an id of 0xFFFFFFFF is
+# -1; the driver's flag would also claim _MSC_VER and break MinGW's headers).
 COMMON="-target x86-windows-gnu -DJSRF_PORT -fms-extensions -w $OPT -msse2 -mfpmath=sse -ffp-contract=off \
  -fno-strict-aliasing -fwrapv -fno-omit-frame-pointer -fno-delete-null-pointer-checks -I$HERE/include -I$HERE/jet2/src"
-CXX="-nostdinc++ -I$HERE/include/vc7 -Xclang -fno-wchar -include $HERE/include/port_prelude.h"
+CXX="-nostdinc++ -I$HERE/include/vc7 -Xclang -fms-compatibility -Xclang -fno-wchar -include $HERE/include/port_prelude.h"
 CC="-x c -std=gnu89 -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
 export ZIG COMMON CXX CC B
 
@@ -36,6 +38,8 @@ xargs -P "$(nproc)" -I{} bash -c '
 	o="$B/o/$n"
 	[ -f "$o" ] && [ "$o" -nt "$f" ] && exit 0
 	if [ "${f##*.}" = c ]; then flags="$CC"; else flags="$CXX"; fi
+	# naked member functions (MS asm bodies), which clang takes only outside its Microsoft mode
+	case "$f" in */MUSASHI/DeviceLights.cpp) flags="${flags/-Xclang -fms-compatibility /}";; esac
 	"$ZIG" c++ $COMMON $flags -c -o "$o" "$f" 2> "$o.err" || { echo "FAILED: $f"; cat "$o.err" | grep error: | head -5; exit 1; }
 	rm -f "$o.err"' < "$B/sources.txt" || FAIL=1
 [ $FAIL = 0 ] || { echo "compile failed"; exit 1; }
