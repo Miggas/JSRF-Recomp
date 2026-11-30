@@ -29,6 +29,7 @@ static PcGetState s_pcGetState;
 static PcSetState s_pcSetState;
 static int s_inputLoaded;
 static DWORD s_reported[2];   // devices reported to XGetDeviceChanges: gamepads, memory units
+static int s_baselineSet[2];
 static DWORD s_keyboardPacket;
 
 static void LoadXInput() {
@@ -63,12 +64,16 @@ DWORD WINAPI XGetDevices(PXPP_DEVICE_TYPE type) {
 	int k = type == &XDEVICE_TYPE_GAMEPAD_TABLE ? 0 : 1;
 	DWORD now = k == 0 ? Gamepads() : 0;
 	s_reported[k] = now;
+	s_baselineSet[k] = 1;
 	return now;
 }
 
 BOOL WINAPI XGetDeviceChanges(PXPP_DEVICE_TYPE type, PDWORD insertions, PDWORD removals) {
 	int k = type == &XDEVICE_TYPE_GAMEPAD_TABLE ? 0 : 1;
 	DWORD now = k == 0 ? Gamepads() : 0;
+	// The devices there at start are known from the start (XInitDevices finds them on the Xbox):
+	// only later changes are reported
+	if (!s_baselineSet[k]) { s_baselineSet[k] = 1; s_reported[k] = now; }
 	*insertions = now & ~s_reported[k];
 	*removals = s_reported[k] & ~now;
 	s_reported[k] = now;
