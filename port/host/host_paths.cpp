@@ -126,6 +126,9 @@ PORT_WIN32(HANDLE, CreateFileA, 28, (LPCSTR name, DWORD access, DWORD share, LPS
 	WCHAR w[MAX_PATH * 2];
 	int readOnly = !(access & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE)) && disposition == OPEN_EXISTING;
 	if (!Translate(name, readOnly, w, MAX_PATH * 2)) { SetLastError(ERROR_PATH_NOT_FOUND); return INVALID_HANDLE_VALUE; }
+	// No unbuffered reads: the Xbox's sectors are 512 bytes, a PC disk's may be 4096, and the game
+	// aligns its reads for the Xbox's
+	flags &= ~(DWORD)FILE_FLAG_NO_BUFFERING;
 	HANDLE h = CreateFileW(w, access, share | FILE_SHARE_READ, sa, disposition, flags, tmpl);
 	if (h == INVALID_HANDLE_VALUE && getenv("JSRF_PORT_LOGFILES")) port_log("open failed: %s (%lu)\n", name, GetLastError());
 	return h;

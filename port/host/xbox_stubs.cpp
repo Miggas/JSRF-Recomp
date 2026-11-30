@@ -8,29 +8,11 @@ extern "C" {
 void WINAPI D3DDevice_SetSwapCallback(D3DSWAPCALLBACK pCallback) { PORT_STUB("D3DDevice_SetSwapCallback"); }
 void WINAPI D3DDevice_SetFlickerFilter(DWORD Filter) { PORT_STUB("D3DDevice_SetFlickerFilter"); }
 void WINAPI D3DDevice_SetSoftDisplayFilter(BOOL Enable) { PORT_STUB("D3DDevice_SetSoftDisplayFilter"); }
-HRESULT WINAPI D3DDevice_CreateVertexShader(const DWORD *pDeclaration, const DWORD *pFunction, DWORD *pHandle, DWORD Usage) { PORT_STUB("D3DDevice_CreateVertexShader"); return E_FAIL; }
-HRESULT WINAPI D3DDevice_CreatePixelShader(const D3DPIXELSHADERDEF *pPSDef, DWORD *pHandle) { PORT_STUB("D3DDevice_CreatePixelShader"); return E_FAIL; }
-void WINAPI D3DDevice_DeleteVertexShader(DWORD Handle) { PORT_STUB("D3DDevice_DeleteVertexShader"); }
-void WINAPI D3DDevice_DeletePixelShader(DWORD Handle) { PORT_STUB("D3DDevice_DeletePixelShader"); }
 void WINAPI D3DDevice_CopyRects(struct D3DSurface *pSourceSurface, const RECT *pSourceRectsArray, UINT cRects, struct D3DSurface *pDestinationSurface, const POINT *pDestPointsArray) { PORT_STUB("D3DDevice_CopyRects"); }
 void WINAPI D3DDevice_SetScissors(DWORD Count, BOOL Exclusive, const D3DRECT *pRects) { PORT_STUB("D3DDevice_SetScissors"); }
 void WINAPI D3DDevice_SetScreenSpaceOffset(float x, float y) { PORT_STUB("D3DDevice_SetScreenSpaceOffset"); }
-void WINAPI D3DDevice_SetTransform(DWORD State, const D3DMATRIX *pMatrix) { PORT_STUB("D3DDevice_SetTransform"); }
-void WINAPI D3DDevice_GetTransform(DWORD State, D3DMATRIX *pMatrix) { PORT_STUB("D3DDevice_GetTransform"); }
-void WINAPI D3DDevice_SetMaterial(const D3DMATERIAL8 *pMaterial) { PORT_STUB("D3DDevice_SetMaterial"); }
-HRESULT WINAPI D3DDevice_SetLight(DWORD Index, const D3DLIGHT8 *pLight) { PORT_STUB("D3DDevice_SetLight"); return E_FAIL; }
-HRESULT WINAPI D3DDevice_LightEnable(DWORD Index, BOOL Enable) { PORT_STUB("D3DDevice_LightEnable"); return E_FAIL; }
-void WINAPI D3DDevice_SetTexture(DWORD Stage, struct D3DBaseTexture *pTexture) { PORT_STUB("D3DDevice_SetTexture"); }
-void WINAPI D3DDevice_GetTexture2(DWORD Stage, struct D3DBaseTexture **ppTexture) { PORT_STUB("D3DDevice_GetTexture2"); }
-void WINAPI D3DDevice_SetStreamSource(UINT StreamNumber, struct D3DResource *pStreamData, UINT Stride) { PORT_STUB("D3DDevice_SetStreamSource"); }
-void WINAPI D3DDevice_SetIndices(struct D3DIndexBuffer *pIndexData, UINT BaseVertexIndex) { PORT_STUB("D3DDevice_SetIndices"); }
-void WINAPI D3DDevice_SetVertexShader(DWORD Handle) { PORT_STUB("D3DDevice_SetVertexShader"); }
 void WINAPI D3DDevice_LoadVertexShader(DWORD Handle, DWORD Address) { PORT_STUB("D3DDevice_LoadVertexShader"); }
 void WINAPI D3DDevice_SelectVertexShader(DWORD Handle, DWORD Address) { PORT_STUB("D3DDevice_SelectVertexShader"); }
-void WINAPI D3DDevice_SetVertexShaderConstant(INT Register, const void *pConstantData, DWORD ConstantCount) { PORT_STUB("D3DDevice_SetVertexShaderConstant"); }
-void WINAPI D3DDevice_SetShaderConstantMode(DWORD Mode) { PORT_STUB("D3DDevice_SetShaderConstantMode"); }
-void WINAPI D3DDevice_SetPixelShader(DWORD Handle) { PORT_STUB("D3DDevice_SetPixelShader"); }
-void WINAPI D3DDevice_SetPixelShaderConstant(DWORD Register, const void *pConstantData, DWORD ConstantCount) { PORT_STUB("D3DDevice_SetPixelShaderConstant"); }
 void WINAPI D3DDevice_DrawVertices(DWORD PrimitiveType, UINT StartVertex, UINT VertexCount) { PORT_STUB("D3DDevice_DrawVertices"); }
 void WINAPI D3DDevice_DrawIndexedVertices(DWORD PrimitiveType, UINT VertexCount, const WORD *pIndexData) { PORT_STUB("D3DDevice_DrawIndexedVertices"); }
 void WINAPI D3DDevice_DrawVerticesUP(DWORD PrimitiveType, UINT VertexCount, const void *pVertexStreamZeroData, UINT VertexStreamZeroStride) { PORT_STUB("D3DDevice_DrawVerticesUP"); }
