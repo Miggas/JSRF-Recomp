@@ -9,7 +9,10 @@ usage: stubs.py <port dir>"""
 import os, re, sys
 
 port = sys.argv[1]
-headers = ['include/xbox/xd3d8.h', 'include/xbox/xdsound.h', 'include/xbox/xapi.h', 'include/xgraphics.h']
+# Direct3D is the decompilation's library (src/XDK/D3D), built as it is: no stubs for it
+headers = ['include/xbox/xdsound.h', 'include/xbox/xapi.h', 'include/xgraphics.h']
+# ...and XGraphics' resource headers (src/XDK/XGraphics/header.cpp)
+library = {'XGSetVertexBufferHeader', 'XGSetIndexBufferHeader', 'XGSetSurfaceHeader', 'XGSetTextureHeader'}
 decl = re.compile(r'^\s*([A-Za-z_][\w \*]*?)\s+(WINAPI|D3DFASTCALL)\s+(\w+)\(([^;{}]*)\);', re.M)
 
 # names implemented by hand in port/host (anything defined in a .cpp there except this file)
@@ -26,7 +29,7 @@ n = 0
 for h in headers:
     for m in decl.finditer(open(f'{port}/{h}').read()):
         ret, cc, name, params = m.group(1).strip(), m.group(2), m.group(3), m.group(4).strip()
-        if name in done: continue
+        if name in done or name in library: continue
         body = f'PORT_STUB("{name}");'
         if ret == 'HRESULT':
             body += ' return E_FAIL;'   # a failure: the caller must not use what it asked for

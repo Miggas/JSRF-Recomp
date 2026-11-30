@@ -8,7 +8,7 @@ void host_paths_init(void);
 void host_crash_init(void);
 const char *host_game_dir(void);
 unsigned long host_title_id(void);
-void host_pump_messages(void);   /* the window's messages (d3d_device.cpp) */
+int host_kernel_init(void);      /* the Xbox's memory and the GPU's registers (xbox_kernel.cpp) */
 #ifdef __cplusplus
 }
 #endif

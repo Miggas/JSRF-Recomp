@@ -20,14 +20,26 @@ COMMON="-target x86-windows-gnu -DJSRF_PORT -fms-extensions -w $OPT -msse2 -mfpm
  -fno-strict-aliasing -fwrapv -fno-omit-frame-pointer -fno-delete-null-pointer-checks -I$HERE/include -I$HERE/jet2/src"
 CXX="-nostdinc++ -I$HERE/include/vc7 -Xclang -fno-wchar -include $HERE/include/port_prelude.h"
 CC="-x c -std=gnu89 -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
-export ZIG COMMON CXX CC B
+# The Xbox's Direct3D library (src/XDK/D3D, XGraphics) was built with /Gz: functions are __stdcall unless
+# they say otherwise
+XDK="-mrtd -Wno-c++11-narrowing"
+# The recomp's renderer (C): its own headers, glad and SDL2 (32-bit MinGW build: SDL_I686)
+RS=$(cd "$HERE/../xboxrecomp/src" && pwd)
+SDL=${SDL_I686:-/tmp/sdlm/SDL2-2.30.9/i686-w64-mingw32}
+RCC="-target x86-windows-gnu -w $OPT -msse2 -mfpmath=sse -fno-omit-frame-pointer -I$RS/kernel -I$RS -I$RS/third_party/glad/include -I$SDL/include/SDL2"
+export ZIG COMMON CXX CC XDK RCC B HERE
 
 {
 	cd "$HERE/jet2"
 	find src/JSRF src/MUSASHI src/CRI \( -name "*.c" -o -name "*.cpp" \) | grep -v "/fold_\|/unwind_\|JSRF/Jet2.cpp" | sed "s|^|$HERE/jet2/|"
-	# from the Xbox libraries, built as they are: the texture formats and layouts
-	echo "$HERE/jet2/src/XDK/D3D/pixeljar.cpp"
+	# the Xbox's Direct3D library and XGraphics' resource headers, built as they are
+	ls "$HERE"/jet2/src/XDK/D3D/*.cpp
+	echo "$HERE/jet2/src/XDK/XGraphics/header.cpp"
 	find "$HERE/src" "$HERE/host" \( -name "*.c" -o -name "*.cpp" \)
+	# the recomp's command decoder, renderer (OpenGL) and window
+	for f in kernel/nv2a_pb_exec.c kernel/nv2a_pb_scan.c kernel/nv2a_render.c kernel/nv2a_rb_dispatch.c \
+	         kernel/nv2a_rb_gl.c kernel/nv2a_combiner.c kernel/nv2a_vsh_interp.c third_party/glad/src/gl.c \
+	         video/fb_present.c; do echo "$RS/$f"; done
 } | sort > "$B/sources.txt"
 
 FAIL=0
@@ -35,13 +47,32 @@ xargs -P "$(nproc)" -I{} bash -c '
 	f={}; n=$(echo "${f#'"$HERE"'/}" | tr / _).o
 	o="$B/o/$n"
 	[ -f "$o" ] && [ "$o" -nt "$f" ] && exit 0
-	if [ "${f##*.}" = c ]; then flags="$CC"; else flags="$CXX"; fi
-	"$ZIG" c++ $COMMON $flags -c -o "$o" "$f" 2> "$o.err" || { echo "FAILED: $f"; cat "$o.err" | grep error: | head -5; exit 1; }
+	case "$f" in
+	*/xboxrecomp/*|*/host/*.c) cmd="$ZIG cc $RCC";;
+	*/XDK/*) cmd="$ZIG c++ $COMMON $CXX $XDK";;
+	*.c) cmd="$ZIG c++ $COMMON $CC";;
+	*) cmd="$ZIG c++ $COMMON $CXX";;
+	esac
+	$cmd -c -o "$o" "$f" 2> "$o.err" || { echo "FAILED: $f"; cat "$o.err" | grep error: | head -5; exit 1; }
 	rm -f "$o.err"' < "$B/sources.txt" || FAIL=1
 [ $FAIL = 0 ] || { echo "compile failed"; exit 1; }
 sed "s|^$HERE/||; s|/|_|g; s|^|$B/o/|; s|$|.o|" "$B/sources.txt" > "$B/objects.txt"
 echo "compiled: $(wc -l < "$B/objects.txt") objects"
 
+# Large-address-aware: the Xbox's RAM is mapped at 0x80000000 and the GPU's registers at 0xFD000000
 "$ZIG" c++ -target x86-windows-gnu $OPT -o "$B/jsrf_port.exe" $(cat "$B/objects.txt") \
-	-lkernel32 -luser32 -lgdi32 -lwinmm 2> "$B/link.txt" || { echo "link failed:"; head -60 "$B/link.txt"; exit 1; }
+	"$SDL/lib/libSDL2.a" -lopengl32 -limm32 -lsetupapi -lversion -lole32 -loleaut32 -lshell32 -luuid -ladvapi32 \
+	-lkernel32 -luser32 -lgdi32 -lwinmm -ldwmapi 2> "$B/link.txt" || { echo "link failed:"; head -60 "$B/link.txt"; exit 1; }
+# lld quietly binds a __stdcall reference (_f@8) to a cdecl definition (_f): the stack would be
+# unbalanced after every call, so it is an error here
+if grep -q "Resolving _.*@[0-9]* by linking to" "$B/link.txt"; then
+	echo "calling-convention mismatch:"; grep "Resolving" "$B/link.txt"; exit 1
+fi
+# set IMAGE_FILE_LARGE_ADDRESS_AWARE (0x20) in the PE header (zig's linker has no switch for it)
+python3 - "$B/jsrf_port.exe" <<'PY'
+import struct, sys
+f = open(sys.argv[1], 'r+b'); d = f.read(0x400)
+pe = struct.unpack_from('<I', d, 0x3c)[0]; c = struct.unpack_from('<H', d, pe + 22)[0] | 0x20
+f.seek(pe + 22); f.write(struct.pack('<H', c)); f.close()
+PY
 echo "built $B/jsrf_port.exe"
