@@ -169,9 +169,17 @@ Changes inside `port/jet2/` (all marked `// port:`):
     with its PDB.
   - Stubs return `E_FAIL` for an `HRESULT`, so the game never uses an object it did not get.
 
+- (2026-11-30) p3-p11, one cause each: `XGSetSurfaceHeader`; a silent DirectSound (the
+  game's start-up needs sound); LookAt's matrix pointer; `XGetDevices`/`XGetDeviceChanges`
+  as the Xbox counts changes; 16-byte aligned curve tables; `eACTID_NOTINDEXED` as -1.
+- (2026-11-30) **p11 runs**: start-up passes every step, the game loop runs and draws
+  (into stubs) until the window is closed, no crash, no stall. The window shows only the
+  clear colours.
+
 ## Next
 
-1. Run p2 from the game folder and follow `jsrf_port.log`.
+1. Stage 3, drawing: the Direct3D calls the game makes (draws, render and texture states,
+   vertex and pixel shaders, textures) to the renderer's backends.
 2. Stage 2, in the order the game needs them: files (the game opens `D:\Media\...`,
    `Z:\` for its cache, `X:\` for saves; mapped to the game folder and the recomp's
    save and cache folders), threads and events, XInput (to SDL or XInput), then the
