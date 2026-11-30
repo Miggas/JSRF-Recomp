@@ -220,8 +220,18 @@ PORT_KERNEL(LONG, HalReadWritePCISpace, 24, (ULONG bus, ULONG slot, ULONG reg, v
 	if (!write && buf) memset(buf, 0, len);
 	return 0;
 }
+/* The display mode: the frame buffer to show and its pitch. The recomp's window starts here (as its
+   kernel does), pointed at the frame buffer as the CPU sees it (physical P is 0x80000000 + P). */
+extern "C" void xbox_FramebufferWindowSet(unsigned int fb_va, unsigned int pitch);
+extern "C" void xbox_FramebufferWindowStart(void);
 PORT_KERNEL(ULONG, AvSetDisplayMode, 24, (void *regs, ULONG step, ULONG mode, ULONG format, ULONG pitch, ULONG fb)) {
-	(void)regs; (void)step; (void)mode; (void)format; (void)pitch; (void)fb;
+	(void)regs; (void)step;
+	static int said;
+	if (said++ < 4) port_log("display: mode %08lx format %08lx pitch %lu frame buffer %08lx\n",
+	                         (unsigned long)mode, (unsigned long)format, (unsigned long)pitch, (unsigned long)fb);
+	if (fb && fb < ARENA_SIZE) fb += ARENA_BASE;
+	if (fb) xbox_FramebufferWindowSet((unsigned int)fb, (unsigned int)pitch);
+	xbox_FramebufferWindowStart();
 	return 0;
 }
 /* The AV pack, video standard and refresh rate in one word (option 6), as the recomp's kernel answers:
