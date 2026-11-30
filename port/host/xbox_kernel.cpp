@@ -41,6 +41,11 @@ extern "C" int host_kernel_init(void) {
 	g_blockCap = 4096;
 	g_blocks = (Block *)malloc(g_blockCap * sizeof(Block));
 	g_ready = 1;
+	// what the library reads about the chip: an NV2A (PMC_BOOT_0, PCI id 0x02A0 by NVIDIA), 64 MB
+	*(volatile ULONG *)(NV2A_BASE + 0x000000) = 0x02A000A1;
+	*(volatile ULONG *)(NV2A_BASE + 0x001800) = 0x02A010DE;
+	*(volatile ULONG *)(NV2A_BASE + 0x001808) = 0x030000A1;
+	*(volatile ULONG *)(NV2A_BASE + 0x10020C) = 0x04000000;
 	port_log("memory: Xbox RAM at 0x80000000 (64 MB), GPU registers at 0xFD000000\n");
 	return 1;
 }
@@ -215,9 +220,22 @@ PORT_KERNEL(ULONG, AvSetDisplayMode, 24, (void *regs, ULONG step, ULONG mode, UL
 	(void)regs; (void)step; (void)mode; (void)format; (void)pitch; (void)fb;
 	return 0;
 }
+/* The AV pack, video standard and refresh rate in one word (option 6), as the recomp's kernel answers:
+   an HDTV pack, NTSC-M, 60 Hz. The library keys its display-mode table on all three; 0 matched no row,
+   so there were no modes and the device was never made. Option 1 gives back the mode set with 2. */
+static ULONG g_avMode;
 PORT_KERNEL(ULONG, AvSendTVEncoderOption, 16, (void *regs, ULONG option, ULONG value, ULONG *result)) {
-	(void)regs; (void)option; (void)value;
-	if (result) *result = 0;
+	(void)regs;
+	if (option == 2) g_avMode = value;
+	if (result) {
+		switch (option) {
+		case 6: *result = 0x04 | (0x01 << 8) | 0x00400000; break;
+		case 1: *result = g_avMode; break;
+		case 8: *result = 4; break;   // the encoder: a Conexant
+		case 9: case 14: *result = 0x01 | 0x02 | 0x04 | 0x10 | 0x40; break;   // 480i/p, 720p, wide, 60 Hz
+		default: *result = 0; break;
+		}
+	}
 	return 0;
 }
 PORT_KERNEL(void *, AvGetSavedDataAddress, 0, (void)) { return NULL; }

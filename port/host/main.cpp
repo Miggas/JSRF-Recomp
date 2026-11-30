@@ -6,7 +6,7 @@
 #include "port_log.h"
 #include "host.h"
 
-#define PORT_VERSION "p12"   // each build sent is kept with its PDB under this name
+#define PORT_VERSION "p13"   // each build sent is kept with its PDB under this name
 
 extern CActMan * g_lpActMan;
 
