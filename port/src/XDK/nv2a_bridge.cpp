@@ -38,6 +38,9 @@ __declspec(dllimport) BOOL WINAPI SwitchToThread(void);
 #define NV_PFIFO_CACHE1_STATUS_LOW_MARK_EMPTY 0x00000010
 #define NV_PFIFO_CACHE1_DMA_PUSH              0x00003220
 #define NV_PFIFO_CACHE1_DMA_PUSH_STATE_BUSY   0x00000010
+#define NV_PFIFO_RUNOUT_STATUS                0x00002400
+#define NV_PFIFO_RUNOUT_STATUS_LOW_MARK_EMPTY 0x00000010
+#define NV_PGRAPH_INTR                        0x00400100
 #define NV_PFB_WBC                            0x00100410
 #define NV_PFB_WBC_FLUSH                      0x00010000
 #define NV_PGRAPH_STATUS                      0x00400700
@@ -75,6 +78,8 @@ extern "C" ULONG __stdcall port_nv2a_read32(void *ptr, ULONG addr) {
 	case NV_PFIFO_CACHE1_DMA_PUSH: return v & ~NV_PFIFO_CACHE1_DMA_PUSH_STATE_BUSY;
 	case NV_PFB_WBC: return v & ~NV_PFB_WBC_FLUSH;
 	case NV_PGRAPH_STATUS: return 0;
+	case NV_PGRAPH_INTR: return 0;
+	case NV_PFIFO_RUNOUT_STATUS: return v | NV_PFIFO_RUNOUT_STATUS_LOW_MARK_EMPTY;
 	}
 	return v;
 }
