@@ -5,11 +5,13 @@
 #include "port_log.h"
 #include "host.h"
 
+#define PORT_VERSION "p3"   // each build sent is kept with its PDB under this name
+
 extern CActMan * g_lpActMan;
 
 int main(int argc, char **argv) {
 	(void)argc; (void)argv;
-	port_log("JSRF native port starting\n");
+	port_log("JSRF native port %s starting\n", PORT_VERSION);
 	host_crash_init();
 	host_paths_init();
 	g_lpActMan = new CActMan(NULL, 0);

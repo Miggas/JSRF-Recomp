@@ -335,6 +335,7 @@ static D3DVIEWPORT8 g_viewport;
 static D3DGAMMARAMP g_gamma;
 static D3DPRESENT_PARAMETERS g_pp;
 static volatile LONG g_swapCount;
+extern "C" long host_swap_count(void) { return g_swapCount; }
 
 static LRESULT CALLBACK WindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 	switch (msg) {

@@ -13,8 +13,6 @@ HRESULT WINAPI D3DDevice_CreatePixelShader(const D3DPIXELSHADERDEF *pPSDef, DWOR
 void WINAPI D3DDevice_DeleteVertexShader(DWORD Handle) { PORT_STUB("D3DDevice_DeleteVertexShader"); }
 void WINAPI D3DDevice_DeletePixelShader(DWORD Handle) { PORT_STUB("D3DDevice_DeletePixelShader"); }
 void WINAPI D3DDevice_CopyRects(struct D3DSurface *pSourceSurface, const RECT *pSourceRectsArray, UINT cRects, struct D3DSurface *pDestinationSurface, const POINT *pDestPointsArray) { PORT_STUB("D3DDevice_CopyRects"); }
-void WINAPI D3DDevice_SetTile(DWORD Index, const D3DTILE *pTile) { PORT_STUB("D3DDevice_SetTile"); }
-void WINAPI D3DDevice_GetTile(DWORD Index, D3DTILE *pTile) { PORT_STUB("D3DDevice_GetTile"); }
 void WINAPI D3DDevice_SetScissors(DWORD Count, BOOL Exclusive, const D3DRECT *pRects) { PORT_STUB("D3DDevice_SetScissors"); }
 void WINAPI D3DDevice_SetScreenSpaceOffset(float x, float y) { PORT_STUB("D3DDevice_SetScreenSpaceOffset"); }
 void WINAPI D3DDevice_SetTransform(DWORD State, const D3DMATRIX *pMatrix) { PORT_STUB("D3DDevice_SetTransform"); }
@@ -142,10 +140,6 @@ DWORD WINAPI XLaunchNewImageA(LPCSTR lpTitlePath, PLAUNCH_DATA pLaunchData) { PO
 DWORD WINAPI XGetLaunchInfo(PDWORD pdwLaunchDataType, PLAUNCH_DATA pLaunchData) { PORT_STUB("XGetLaunchInfo"); return (DWORD)0; }
 PVOID WINAPI XLoadSectionA(LPCSTR pSectionName) { PORT_STUB("XLoadSectionA"); return (PVOID)0; }
 BOOL WINAPI XFreeSectionA(LPCSTR pSectionName) { PORT_STUB("XFreeSectionA"); return (BOOL)0; }
-VOID WINAPI XGSetVertexBufferHeader(UINT Length, DWORD Usage, DWORD FVF, D3DPOOL Pool, struct D3DVertexBuffer *pBuffer, UINT Data) { PORT_STUB("XGSetVertexBufferHeader"); }
-VOID WINAPI XGSetIndexBufferHeader(UINT Length, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool, struct D3DIndexBuffer *pBuffer, UINT Data) { PORT_STUB("XGSetIndexBufferHeader"); }
-VOID WINAPI XGSetSurfaceHeader(UINT Width, UINT Height, D3DFORMAT Format, struct D3DSurface *pSurface, UINT Data, UINT Pitch) { PORT_STUB("XGSetSurfaceHeader"); }
-VOID WINAPI XGSetTextureHeader(UINT Width, UINT Height, UINT Levels, DWORD Usage, D3DFORMAT Format, D3DPOOL Pool, struct D3DTexture *pTexture, UINT Data, UINT Pitch) { PORT_STUB("XGSetTextureHeader"); }
 HRESULT WINAPI XGCompressRect(LPVOID pDestBuf, D3DFORMAT DestFormat, DWORD dwDestPitch, DWORD dwWidth, DWORD dwHeight,
                               LPVOID pSrcData, D3DFORMAT SrcFormat, DWORD dwSrcPitch, FLOAT fAlphaRef, DWORD dwFlags) { PORT_STUB("XGCompressRect"); return E_FAIL; }
 BOOL WINAPI XGIsSwizzledFormat(D3DFORMAT Format) { PORT_STUB("XGIsSwizzledFormat"); return (BOOL)0; }
