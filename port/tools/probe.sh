@@ -13,7 +13,7 @@ cd "$HERE/jet2" || exit 1
 export ZIG OUT HERE FLAGS="-DJSRF_PORT -target x86-windows-gnu -fms-extensions -nostdinc++ -w -c -I$HERE/include/vc7 -I$HERE/include -Isrc"
 find src/JSRF src/MUSASHI src/CRI \( -name "*.c" -o -name "*.cpp" \) | grep -v "/fold_\|/unwind_\|JSRF/Jet2.cpp" | grep -e "$ONLY" |
 xargs -P "$(nproc)" -I{} bash -c '
-  f={}; x="-Xclang -fms-compatibility -Xclang -fno-wchar -include $HERE/include/port_prelude.h"; [ "${f##*.}" = c ] && x="-x c -std=gnu89 -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
+  f={}; x="-Xclang -fno-wchar -include $HERE/include/port_prelude.h"; [ "${f##*.}" = c ] && x="-x c -std=gnu89 -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
   n=$(echo "$f" | tr / _)
   if "$ZIG" c++ $FLAGS -o "$OUT/o/$n.o" $x "$f" 2>"$OUT/e/$n.txt"
   then echo "OK $f"; else echo "BAD $f"; fi' > "$OUT/result.txt"

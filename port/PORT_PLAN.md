@@ -56,10 +56,7 @@ can go straight to our renderer.
 
 `port/tools/probe.sh` (Zig's clang, `-target x86-windows-gnu`):
 
-- `-DJSRF_PORT -fms-extensions -w`; C++ with `-nostdinc++` and cc1's `-fms-compatibility`
-  (`-Xclang`: enums are `int` as in VC7, so `eACTID_NOTINDEXED = 0xFFFFFFFF` is -1 and
-  `0 <= id` tests work; the driver's flag would also define `_MSC_VER` and break MinGW's
-  headers; `MUSASHI/DeviceLights.cpp`, with naked member functions, is built without it) and the C files as `-std=gnu89`
+- `-DJSRF_PORT -fms-extensions -w`; C++ with `-nostdinc++` and the C files as `-std=gnu89`
   (CRI's code is C89 with undeclared calls).
 - `port/include/`: `xtl.h` (MinGW's `windows.h` and `unknwn.h`, lean, then ours),
   `xbox/xd3d8.h` (Direct3D 8 for Xbox: the resource layouts, the Xbox numbering of
@@ -86,6 +83,7 @@ Changes inside `port/jet2/` (all marked `// port:`):
 | `JSRF/Mission/CMission.cpp` | `pointer > 0` made an unsigned compare, as VC7 compiled it |
 | `MUSASHI/CEventGroup.cpp` | `void *` to `LPSECURITY_ATTRIBUTES` cast for `CreateEventA` |
 | `MUSASHI/MGameGL.cpp` | `MultiplyForShader`: the same products in C (the asm takes a global's address with `offset`, which clang's MS asm can't) |
+| `JSRF/Event/Action.hpp` | `eACTID_NOTINDEXED` is -1, not `0xFFFFFFFF`: clang makes an enum with no negative value unsigned, so `0 <= id` was always true and unindexed actions went to `m_lpActTbl[-1]` (VC7's enums are int) |
 | `CRI/cri_ext.h` | three prototypes made unprototyped: the CRI objects define them with their own pointer types |
 | `JSRF/Mission/ObjectiveGroup.cpp`, `JSRF/Effect/CLightingAction.cpp`, `JSRF/Player/PlayerHelpers.cpp`, `JSRF/Stage/CPointRegistry.cpp`, `JSRF/Stage/CSysTagManager.cpp`, `JSRF/Hud/CTextRenderer.cpp`, `JSRF/Hud/CMessageWindowManager.cpp`, `JSRF/Menu/VersusTagSaves.cpp` | 17 functions defined `inline` in one unit and called from others (VC7 kept a body; clang inlines every use and keeps none): not inline in the port |
 
