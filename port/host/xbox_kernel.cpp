@@ -2,7 +2,10 @@
 
    Memory: the Xbox's 64 MB of RAM is mapped at 0x80000000, where the kernel maps its contiguous memory
    (virtual 0x80000000 + physical), so the library's "physical address = virtual & 0x03FFFFFF" holds and
-   the GPU's addresses are the CPU's. Contiguous allocations come from it (first fit); the top 0x5000
+   the GPU's addresses are the CPU's. Contiguous allocations come from it (first fit), never the first 64 KB: the library writes a
+   jump into physical 0 while it starts the GPU (the Xbox kernel owns that memory), and with its GPU
+   time word given that address the jump and then 0xDEADBEEF landed on the time, so every wait for
+   the GPU hung; the top 0x5000
    bytes are the GPU's instance memory. The NV2A's registers are 16 MB of memory at 0xFD000000 (see
    src/XDK/nv2a_bridge.cpp). Both need a 32-bit program that may use the upper 2 GB (linked
    large-address-aware) on 64-bit Windows.
@@ -18,6 +21,7 @@
 #define ARENA_BASE  0x80000000u
 #define ARENA_SIZE  0x04000000u            /* 64 MB, as the retail Xbox */
 #define INSTANCE    0x5000u                /* the GPU's instance memory, at the top */
+#define LOW_KEPT    0x10000u               /* physical 0 up is the kernel's on the Xbox: never handed out */
 #define NV2A_BASE   0xFD000000u
 #define NV2A_SIZE   0x01000000u
 
@@ -57,7 +61,7 @@ static void *ContigAlloc(DWORD size, DWORD alignment) {
 	if (alignment < 16) alignment = 16;
 	size = (size + 15) & ~15u;
 	EnterCriticalSection(&g_memLock);
-	DWORD limit = ARENA_SIZE - INSTANCE, at = 0;
+	DWORD limit = ARENA_SIZE - INSTANCE, at = LOW_KEPT;
 	int slot = -1;
 	for (int i = 0; i <= g_blockCount; i++) {
 		DWORD gapEnd = i < g_blockCount ? g_blocks[i].start : limit;
