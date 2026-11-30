@@ -45,9 +45,18 @@ static void LoadXInput() {
 	port_log("controllers: %s\n", s_pcGetState ? "XInput" : "no XInput (keyboard on port 1)");
 }
 
+// XInputGetState on an empty port is slow (and has been seen to block in the driver), so a port
+// with nothing on it is asked again only once a second
 static int PadConnected(DWORD port) {
+	static DWORD s_nextTry[4];
+	static int s_present[4];
+	if (!s_pcGetState || port >= 4) return 0;
+	DWORD now = GetTickCount();
+	if (!s_present[port] && (int)(now - s_nextTry[port]) < 0) return 0;
 	PcState st;
-	return s_pcGetState && s_pcGetState(port, &st) == 0;
+	s_present[port] = s_pcGetState(port, &st) == 0;
+	if (!s_present[port]) s_nextTry[port] = now + 1000;
+	return s_present[port];
 }
 
 static DWORD Gamepads() {

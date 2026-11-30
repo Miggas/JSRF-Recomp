@@ -6,7 +6,7 @@
 #include "port_log.h"
 #include "host.h"
 
-#define PORT_VERSION "p23"   // each build sent is kept with its PDB under this name
+#define PORT_VERSION "p24"   // each build sent is kept with its PDB under this name
 
 extern CActMan * g_lpActMan;
 
@@ -20,6 +20,8 @@ int main(int argc, char **argv) {
 	// and show its frames in the window (fb_present.c, opened at the first clear)
 	_putenv("RECOMP_PB_EXEC=1");
 	_putenv("RECOMP_FB_WINDOW=1");
+	// diagnostic builds: F9 logs the next draws (the renderer's draw log)
+	if (!getenv("RECOMP_GL_DRAWLOG")) _putenv("RECOMP_GL_DRAWLOG=1");
 	g_lpActMan = new CActMan(NULL, 0);
 	g_lpActMan->Init();
 	if (g_lpActMan->m_InitState < 0) port_log("the game's start-up failed: %08lx\n", (unsigned long)g_lpActMan->m_InitState);
