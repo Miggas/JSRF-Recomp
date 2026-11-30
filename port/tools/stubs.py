@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """port/tools/stubs.py -- writes port/host/xbox_stubs.cpp: a body for every Xbox SDK function our
 headers declare (Direct3D 8, DirectSound, XAPI, XGraphics) that port/host does not implement yet.
-Each stub logs its name the first time it is called and returns 0 (S_OK, FALSE, NULL), so the game
-links and runs as far as it can; port/host's real implementations take their names out of here.
+Each stub logs its name the first time it is called and returns 0 (FALSE, NULL), or E_FAIL for an
+HRESULT so that the caller uses nothing it asked for; the game links and runs as far as it can.
+port/host's real implementations take their names out of here.
 
 usage: stubs.py <port dir>"""
 import os, re, sys
@@ -27,7 +28,9 @@ for h in headers:
         ret, cc, name, params = m.group(1).strip(), m.group(2), m.group(3), m.group(4).strip()
         if name in done: continue
         body = f'PORT_STUB("{name}");'
-        if ret not in ('void', 'VOID'):
+        if ret == 'HRESULT':
+            body += ' return E_FAIL;'   # a failure: the caller must not use what it asked for
+        elif ret not in ('void', 'VOID'):
             body += f' return ({ret})0;'
         out.append(f'{ret} {cc} {name}({params}) {{ {body} }}')
         n += 1

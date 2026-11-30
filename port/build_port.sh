@@ -17,7 +17,7 @@ python3 "$HERE/tools/stubs.py" "$HERE" > /dev/null
 # with Visual C++ 7's layouts). Float maths as SSE with no contraction, so results match the original's;
 # no strict aliasing, as the decompiled code reads one type through another.
 COMMON="-target x86-windows-gnu -DJSRF_PORT -fms-extensions -w $OPT -msse2 -mfpmath=sse -ffp-contract=off \
- -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -I$HERE/include -I$HERE/jet2/src"
+ -fno-strict-aliasing -fwrapv -fno-omit-frame-pointer -fno-delete-null-pointer-checks -I$HERE/include -I$HERE/jet2/src"
 CXX="-nostdinc++ -I$HERE/include/vc7 -Xclang -fno-wchar -include $HERE/include/port_prelude.h"
 CC="-x c -std=gnu89 -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
 export ZIG COMMON CXX CC B
@@ -25,6 +25,8 @@ export ZIG COMMON CXX CC B
 {
 	cd "$HERE/jet2"
 	find src/JSRF src/MUSASHI src/CRI \( -name "*.c" -o -name "*.cpp" \) | grep -v "/fold_\|/unwind_\|JSRF/Jet2.cpp" | sed "s|^|$HERE/jet2/|"
+	# from the Xbox libraries, built as they are: the texture formats and layouts
+	echo "$HERE/jet2/src/XDK/D3D/pixeljar.cpp"
 	find "$HERE/src" "$HERE/host" \( -name "*.c" -o -name "*.cpp" \)
 } | sort > "$B/sources.txt"
 

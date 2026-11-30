@@ -147,10 +147,30 @@ Changes inside `port/jet2/` (all marked `// port:`):
   Xbox SDK is stubs, so it does not run the game yet; nothing here can run a Windows
   program (no Wine), so the first runs are on Windows.
 
+- (2026-11-30) p1 on Windows: stopped at once, in graphics start-up
+  (`Direct3D_GetAdapterModeCount` gave 0 modes). p2: the start of the host proper:
+  - `host/d3d_device.cpp`: the adapter (modes, caps of the Xbox, format checks), the
+    device with a window, the frame and depth buffers, resources with the Xbox's
+    headers (formats, mip chains and surface layouts from the decomp's `pixeljar.cpp`,
+    built as it is), `Clear` into the render target in memory, `Swap` showing the back
+    buffer in the window (paced to 59.94 Hz), the vertical blank callback on a thread
+    and the beam position. No drawing yet.
+  - `host/host_paths.cpp`: the game's file calls (`CreateFileA`... in place of
+    kernel32's, by name and import slot) with the Xbox drives laid out as the recomp
+    does: `D:`/`A:` the game folder, `Z:` its `cache` (reads served from the game folder),
+    `U:` `UDATA\<title id>` and `T:` `TDATA\<title id>` in the game folder (the title id
+    from the XBE).
+  - `host/xbox_xapi.cpp`: console settings (NTSC, standard AV), controllers through
+    XInput (the keyboard on port 1 without one), saves with XAPI's folder names and
+    `SaveMeta.xbx`, save signatures as HMAC-SHA1 with zero keys (the recomp's).
+  - `host/crash.cpp`: a crash is logged with offsets that the build's PDB turns into
+    functions and lines (`llvm-symbolizer --obj=jsrf_port.exe`); each build sent is kept
+    with its PDB.
+  - Stubs return `E_FAIL` for an `HRESULT`, so the game never uses an object it did not get.
+
 ## Next
 
-1. Run it on Windows and follow `jsrf_port.log`: what the game calls first and where
-   it stops.
+1. Run p2 from the game folder and follow `jsrf_port.log`.
 2. Stage 2, in the order the game needs them: files (the game opens `D:\Media\...`,
    `Z:\` for its cache, `X:\` for saves; mapped to the game folder and the recomp's
    save and cache folders), threads and events, XInput (to SDL or XInput), then the
