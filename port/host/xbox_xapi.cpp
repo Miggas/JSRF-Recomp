@@ -56,9 +56,14 @@ static DWORD Gamepads() {
 	return mask | 1;   // port 1 is always there: a controller or the keyboard
 }
 
+// As on the Xbox, XGetDeviceChanges reports the changes since the last XGetDevices or
+// XGetDeviceChanges: XGetDevices sets the baseline (the game's input start-up fails when it sees a
+// change right after XGetDevices)
 DWORD WINAPI XGetDevices(PXPP_DEVICE_TYPE type) {
-	if (type == &XDEVICE_TYPE_GAMEPAD_TABLE) return Gamepads();
-	return 0;
+	int k = type == &XDEVICE_TYPE_GAMEPAD_TABLE ? 0 : 1;
+	DWORD now = k == 0 ? Gamepads() : 0;
+	s_reported[k] = now;
+	return now;
 }
 
 BOOL WINAPI XGetDeviceChanges(PXPP_DEVICE_TYPE type, PDWORD insertions, PDWORD removals) {
