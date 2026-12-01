@@ -10,7 +10,8 @@
    the tag. The two are compared field by field: every field that always matches is a part of the
    translation proven against the path that draws today. The counts go to the log.
 
-   What is taken so far: the colour and depth surfaces and their clip (multisampling, scissors),
+   What is taken so far: the textures of the four stages (address, format, size, filter, address
+   modes, enable), the colour and depth surfaces and their clip (multisampling, scissors),
    the raster state (depth, stencil, blend, colour mask, cull, alpha test, polygon offset), the fog
    colour, and the register combiners when a pixel shader is set (with the library's own final
    combiner when the shader leaves it). Textures, the fixed-function combiners and the vertex side follow.
@@ -22,10 +23,13 @@
 #include <string.h>
 #include <windows.h>
 #include "nv2a_gl.h"
+#include "d3d/d3d8_swizzle.h"
+#include <math.h>
 
 void port_log(const char *fmt, ...);
 
 extern uint32_t D3D__RenderState[];                 /* the library's render state array */
+extern uint32_t D3D__TextureState[4][32];           /* ...and its texture stage states */
 extern uint32_t g_nv2a_draw_tag;                    /* nv2a_pb_exec.c */
 extern void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
 
@@ -48,6 +52,9 @@ enum { RS_FOGENABLE = 82, RS_SPECULARENABLE = 93, RS_MULTISAMPLEMODE = 135, RS_M
 #define DEV_PIXELSHADER   0x370
 #define DEV_SHADERSPECFOG 0x374
 #define DEV_SSSCALEX      0x454     /* m_SuperSampleScaleX, Y */
+#define DEV_SSLODBIAS     0x460     /* m_SuperSampleLODBias */
+#define DEV_TEXTURES      0xa78     /* m_Textures[4] */
+#define DEV_PALETTES      0xa88     /* m_Palettes[4] */
 #define DEV_SSSCALEY      0x458
 #define DEV_AASCALEX      0x464     /* m_AntiAliasScaleX, Y */
 #define DEV_AASCALEY      0x468
@@ -96,6 +103,109 @@ static void surface_size(const Surface *s, uint32_t *w, uint32_t *h)
 }
 
 static uint32_t round_f(float x) { return (uint32_t)(int)(x + 0.5f); }
+
+/* Texture stage states (Xbox numbering) */
+enum { TS_ADDRESSU, TS_ADDRESSV, TS_ADDRESSW, TS_MAGFILTER, TS_MINFILTER, TS_MIPFILTER, TS_MIPMAPLODBIAS,
+       TS_MAXMIPLEVEL, TS_MAXANISOTROPY, TS_COLORKEYOP, TS_COLORSIGN, TS_ALPHAKILL, TS_COLOROP,
+       TS_TEXCOORDINDEX = 28 };
+
+static uint32_t texel_bytes(uint32_t fmt)
+{
+    switch (fmt) {
+    case 0x00: case 0x01: case 0x0B: case 0x13: case 0x19: case 0x1F: return 1;
+    case 0x02: case 0x03: case 0x04: case 0x05: case 0x10: case 0x11: case 0x1C: case 0x1D: return 2;
+    default: return 4;
+    }
+}
+
+static int size_from_format(uint32_t fmt)
+{
+    return d3d8_format_is_swizzled(fmt) || d3d8_format_dxt_block_bytes(fmt);
+}
+
+/* One stage's texture, as SetTexture and the library's lazy texture state set the registers: the
+   texture's own Data, Format (and a linear one's pitch and size), the address modes and the filter
+   from the stage states, enabled when the stage has a texture */
+static void build_texture(void *dev, int stage, NvGlTexture *g)
+{
+    static const uint32_t min_filter[2][3] = {
+        { 0x00010000, 0x00030000, 0x00050000 }, { 0x00020000, 0x00040000, 0x00060000 } };
+    const Surface *t = ((const Surface **)((uint8_t *)dev + DEV_TEXTURES))[stage];
+    const Surface *pal = ((const Surface **)((uint8_t *)dev + DEV_PALETTES))[stage];
+    const uint32_t *ts = D3D__TextureState[stage];
+    uint32_t address, minf, magf, kernel = 0x2000, color_sign, block, lv, levels;
+    int lod;
+
+    memset(g, 0, sizeof *g);
+    if (!t)
+        return;
+    g->offset = gpu_va(t->data);
+    g->color = (t->format >> 8) & 0xFF;
+    g->cube = (t->format >> 2) & 1;
+    g->levels = (t->format >> 16) & 0xF;
+    g->normalised = size_from_format(g->color);
+    if (g->normalised) {
+        g->width = 1u << ((t->format >> 20) & 0xF);
+        g->height = 1u << ((t->format >> 24) & 0xF);
+    } else if (t->size) {
+        g->width = (t->size & 0xFFF) + 1;
+        g->height = ((t->size >> 12) & 0xFFF) + 1;
+        g->pitch = ((t->size >> 24) + 1) * 64;
+    }
+    g->palette = pal ? gpu_va(pal->data & ~0x3Fu) : 0;
+
+    address = ts[TS_ADDRESSU] | (ts[TS_ADDRESSV] << 8) | (ts[TS_ADDRESSW] << 16)
+            | D3D__RenderState[88 + (ts[TS_TEXCOORDINDEX] & 0xFFFF)];
+    g->addr_u = address & 0xF;
+    g->addr_v = (address >> 8) & 0xF;
+
+    minf = ts[TS_MINFILTER];
+    magf = ts[TS_MAGFILTER];
+    if (minf >= 3 || magf >= 3) {              /* anisotropic, or the convolution filters */
+        if (minf > 3 || magf > 3) {
+            if (minf == 5 || magf == 5) kernel = 0x4000;
+            kernel |= 0x00070000;
+            minf = 2;
+            magf = 4;
+        } else if (ts[TS_MAXANISOTROPY] == 0) {
+            minf = magf = 1;
+        } else
+            minf = magf = 2;
+    }
+    lod = (int)lrintf(256.0f * (F(ts[TS_MIPMAPLODBIAS]) + DEV_F32(dev, DEV_SSLODBIAS)));
+    if (lod < -0x1000) lod = -0x1000;
+    if (lod > 0xfff) lod = 0xfff;
+    color_sign = ts[TS_COLOROP] >= 25 ? 0xc0000000u : ts[TS_COLORSIGN];
+    {
+        uint32_t mi = minf - 1 >= 2 ? 2 : minf, mp = ts[TS_MIPFILTER] >= 3 ? 0 : ts[TS_MIPFILTER];
+        g->filter = ((uint32_t)lod & 0x1fff) | kernel | min_filter[mi - 1][mp] | (magf << 24) | color_sign;
+    }
+
+    /* the executor's bytes and face spacing (tex_bytes, tex_face_stride) */
+    block = d3d8_format_dxt_block_bytes(g->color);
+    levels = g->levels ? g->levels : 1;
+    if (!g->normalised)
+        g->face_stride = (g->pitch * g->height + 127u) & ~127u;
+    else {
+        uint32_t total = 0;
+        for (lv = 0; lv < levels; lv++) {
+            uint32_t lw = (g->width >> lv) ? (g->width >> lv) : 1, lh = (g->height >> lv) ? (g->height >> lv) : 1;
+            total += block ? ((lw + 3) / 4) * ((lh + 3) / 4) * block : lw * lh * texel_bytes(g->color);
+        }
+        g->face_stride = (total + 127u) & ~127u;
+    }
+    if (g->cube)
+        g->bytes = g->face_stride * 6;
+    else if (block)
+        g->bytes = ((g->width + 3) / 4) * ((g->height + 3) / 4) * block;
+    else if (g->normalised)
+        g->bytes = g->width * g->height * texel_bytes(g->color);
+    else
+        g->bytes = g->pitch * g->height;
+    if (!g->cube)
+        g->face_stride = 0;
+    g->valid = g->offset && g->width && g->height && (g->normalised || g->pitch);
+}
 
 static int build_state(void *dev, NvGlState *st)
 {
@@ -202,6 +312,8 @@ static int build_state(void *dev, NvGlState *st)
         st->fog_color[0] = f[2]; st->fog_color[1] = f[1];
         st->fog_color[2] = f[0]; st->fog_color[3] = f[3];
     }
+    for (i = 0; i < 4; i++)
+        build_texture(dev, (int)i, &st->tex[i]);
     /* A pixel shader's combiner registers are render states 0-56, pushed as they are */
     st->rc_seen = DEV_PTR(dev, DEV_PIXELSHADER) != NULL;
     if (st->rc_seen) {
@@ -264,6 +376,17 @@ static Field g_f[] = {
     FLD(clip_plane_mode, 1, 1), FLD(ws_box, 1, 0), FLD(sclip_w, 1, 0),
 };
 #define NF (sizeof g_f / sizeof g_f[0])
+
+/* the texture stages: valid always; the rest when both have a texture (pitch only for a linear
+   one, the palette only for a paletted one: the executor keeps the last value otherwise) */
+typedef struct { const char *name; uint32_t off; unsigned long bad[4], seen[4]; uint32_t shown; } TexField;
+#define TFLD(n) { #n, offsetof(NvGlTexture, n), {0}, {0}, 0 }
+static TexField g_tf[] = {
+    TFLD(valid), TFLD(offset), TFLD(width), TFLD(height), TFLD(pitch), TFLD(color), TFLD(palette),
+    TFLD(levels), TFLD(filter), TFLD(addr_u), TFLD(addr_v), TFLD(cube), TFLD(normalised), TFLD(bytes),
+    TFLD(face_stride),
+};
+#define NTF (sizeof g_tf / sizeof g_tf[0])
 static unsigned long g_compared, g_untagged, g_lost, g_draws, g_nostate, g_ps_draws;
 static unsigned long g_kind[6];
 static unsigned long g_next_report = 2000;
@@ -280,7 +403,19 @@ static void report(const char *why)
         if (!g_f[i].bad) { clean++; continue; }
         port_log("  native: %-18s differs in %lu of %lu\n", g_f[i].name, g_f[i].bad, g_f[i].seen);
     }
-    port_log("  native: %u of %u fields matched every draw\n", clean, (unsigned)NF);
+    {
+        unsigned st, tclean = 0, tseen = 0;
+        for (i = 0; i < NTF; i++)
+            for (st = 0; st < 4; st++) {
+                if (!g_tf[i].seen[st]) continue;
+                tseen++;
+                if (!g_tf[i].bad[st]) { tclean++; continue; }
+                port_log("  native: tex%u.%-12s differs in %lu of %lu\n", st, g_tf[i].name, g_tf[i].bad[st],
+                         g_tf[i].seen[st]);
+            }
+        port_log("  native: %u of %u fields matched every draw, and %u of %u texture stage fields\n", clean,
+                 (unsigned)NF, tclean, tseen);
+    }
 }
 
 static void at_exit(void) { if (g_on > 0 && g_draws) report("at exit"); }
@@ -313,6 +448,26 @@ static void observe(const NvGlState *dec, uint32_t tag)
                 if (a[k] != b[k])
                     n += snprintf(buf + n, sizeof buf - n, " [%u] native %08x decoded %08x", k, a[k], b[k]);
             port_log("native: draw %u (kind %u): %s:%s\n", tag, s->kind, f->name, buf);
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        const NvGlTexture *a = &s->st.tex[i], *b = &dec->tex[i];
+        unsigned k;
+        for (k = 0; k < NTF; k++) {
+            TexField *f = &g_tf[k];
+            uint32_t va = *(const uint32_t *)((const uint8_t *)a + f->off);
+            uint32_t vb = *(const uint32_t *)((const uint8_t *)b + f->off);
+            if (k > 0 && !(a->valid && b->valid)) break;
+            if (k == 4 && a->normalised) continue;           /* pitch */
+            if (k == 6 && a->color != 0x0B) continue;        /* palette */
+            f->seen[i]++;
+            if (va == vb) continue;
+            f->bad[i]++;
+            if (f->shown < 6) {
+                f->shown++;
+                port_log("native: draw %u (kind %u): tex%u.%s: native %08x decoded %08x (format %02x, %ux%u)\n",
+                         tag, s->kind, i, f->name, va, vb, b->color, b->width, b->height);
+            }
         }
     }
     if (g_compared == g_next_report) {
