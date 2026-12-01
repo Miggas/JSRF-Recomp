@@ -923,19 +923,20 @@ index c50345f..79986ab 100644
 @@ -512,0 +525 @@ inline ULONG REG_RD32(VOID *Ptr, ULONG Addr)
 +#endif
 diff --git a/src/XDK/D3D/draw.cpp b/src/XDK/D3D/draw.cpp
-index 1ed6015..30c979f 100644
+index 1ed6015..5111f8c 100644
 --- a/src/XDK/D3D/draw.cpp
 +++ b/src/XDK/D3D/draw.cpp
-@@ -26,0 +27,25 @@ using D3D::XMETAL_StartPushCount;
+@@ -26,0 +27,26 @@ using D3D::XMETAL_StartPushCount;
 +#ifdef JSRF_PORT
 +// port: the native path's shadow check (port/host/d3d_native.c): each draw's state is taken as the
 +// game set it, and a NO_OPERATION tag ahead of the draw's methods tells the executor which draw it
 +// is decoding, so it can compare the two. kind: 1 DrawVerticesUP, 2 DrawIndexedVerticesUP,
 +// 3 DrawVertices, 4 DrawIndexedVertices, 5 Begin.
-+extern "C" DWORD __cdecl port_native_draw(void *pDevice, DWORD kind);
-+static __forceinline void PortNativeDraw(DWORD kind)
++extern "C" DWORD __cdecl port_native_draw(void *pDevice, DWORD kind, DWORD prim, DWORD count, DWORD start,
++                                          const void *pIndex);
++static __forceinline void PortNativeDraw(DWORD kind, DWORD prim, DWORD count, DWORD start, const void *pIndex)
 +{
-+    DWORD tag = port_native_draw(g_pDevice, kind);
++    DWORD tag = port_native_draw(g_pDevice, kind, prim, count, start, pIndex);
 +    if (tag)
 +    {
 +        DWORD *pPush = g_pDevice->StartPush();
@@ -943,41 +944,41 @@ index 1ed6015..30c979f 100644
 +        g_pDevice->EndPush(pPush + 2);
 +    }
 +}
-+#define PORT_NATIVE_DRAW(kind) PortNativeDraw(kind)
++#define PORT_NATIVE_DRAW(kind, prim, count, start, idx) PortNativeDraw(kind, prim, count, start, idx)
 +// ...and the vertex streams and the attribute-to-slot table, which C cannot name
 +namespace D3D { extern BYTE g_SlotMapping[]; }
 +extern "C" void *__cdecl port_d3d_streams(void) { return D3D::g_Stream; }
 +extern "C" BYTE *__cdecl port_d3d_slot_mapping(void) { return D3D::g_SlotMapping; }
 +#else
-+#define PORT_NATIVE_DRAW(kind)
++#define PORT_NATIVE_DRAW(kind, prim, count, start, idx)
 +#endif
 +
-@@ -100,0 +126 @@ void WINAPI D3DDevice_DrawVerticesUP(
-+    PORT_NATIVE_DRAW(1);   // port: the native path (above)
-@@ -158 +184 @@ void WINAPI D3DDevice_DrawVerticesUP(
+@@ -100,0 +127 @@ void WINAPI D3DDevice_DrawVerticesUP(
++    PORT_NATIVE_DRAW(1, PrimitiveType, VertexCount, 0, NULL);   // port: the native path (above)
+@@ -158 +185 @@ void WINAPI D3DDevice_DrawVerticesUP(
 -                mov ecx, [ebx].UP_Count;
 +                mov ecx, [ebx];          ; port: [ebx].UP_Count (offset 0)
-@@ -160,2 +186,2 @@ void WINAPI D3DDevice_DrawVerticesUP(
+@@ -160,2 +187,2 @@ void WINAPI D3DDevice_DrawVerticesUP(
 -                add esi, [ebx].UP_Delta;
 -                add ebx, size InlineAttributeData;
 +                add esi, [ebx + 4];      ; port: [ebx].UP_Delta (offset 4)
 +                add ebx, 8;              ; port: size InlineAttributeData
-@@ -199,0 +226 @@ void WINAPI D3DDevice_DrawIndexedVerticesUP(
-+    PORT_NATIVE_DRAW(2);   // port: the native path (above)
-@@ -247 +274 @@ void WINAPI D3DDevice_DrawIndexedVerticesUP(
+@@ -199,0 +227 @@ void WINAPI D3DDevice_DrawIndexedVerticesUP(
++    PORT_NATIVE_DRAW(2, PrimitiveType, VertexCount, 0, pIndexData);   // port: the native path (above)
+@@ -247 +275 @@ void WINAPI D3DDevice_DrawIndexedVerticesUP(
 -            mov ecx, [ebx].UP_Count;
 +            mov ecx, [ebx];          ; port: [ebx].UP_Count (offset 0)
-@@ -249,2 +276,2 @@ void WINAPI D3DDevice_DrawIndexedVerticesUP(
+@@ -249,2 +277,2 @@ void WINAPI D3DDevice_DrawIndexedVerticesUP(
 -            add esi, [ebx].UP_Delta;
 -            add ebx, size InlineAttributeData;
 +            add esi, [ebx + 4];      ; port: [ebx].UP_Delta (offset 4)
 +            add ebx, 8;              ; port: size InlineAttributeData
-@@ -286,0 +314 @@ void WINAPI D3DDevice_DrawVertices(
-+    PORT_NATIVE_DRAW(3);   // port: the native path (above)
-@@ -402,0 +431 @@ void WINAPI D3DDevice_DrawIndexedVertices(
-+    PORT_NATIVE_DRAW(4);   // port: the native path (above)
-@@ -564,0 +594 @@ void WINAPI D3DDevice_Begin(
-+    PORT_NATIVE_DRAW(5);   // port: the native path (above)
+@@ -286,0 +315 @@ void WINAPI D3DDevice_DrawVertices(
++    PORT_NATIVE_DRAW(3, PrimitiveType, VertexCount, StartVertex, NULL);   // port: the native path (above)
+@@ -402,0 +432 @@ void WINAPI D3DDevice_DrawIndexedVertices(
++    PORT_NATIVE_DRAW(4, PrimitiveType, VertexCount, 0, pIndexData);   // port: the native path (above)
+@@ -564,0 +595 @@ void WINAPI D3DDevice_Begin(
++    PORT_NATIVE_DRAW(5, PrimitiveType, 0, 0, NULL);   // port: the native path (above)
 diff --git a/src/XDK/D3D/dxgcreate.cpp b/src/XDK/D3D/dxgcreate.cpp
 index eb01ad0..52eea58 100644
 --- a/src/XDK/D3D/dxgcreate.cpp

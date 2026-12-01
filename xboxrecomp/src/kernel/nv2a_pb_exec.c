@@ -146,9 +146,10 @@ void xbox_Nv2aSetSemaphoreVA(uint32_t va)
 uint32_t g_nv2a_draw_tag;
 void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
 /* ...and the vertex side of the same draws (the GPU vertex path only): the
- * program or fixed-function state, and the 16 attribute arrays as
- * {offset, type, size, stride}. */
-void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag);
+ * program or fixed-function state, the 16 attribute arrays as
+ * {offset, type, size, stride}, and the primitive and its vertex indices. */
+void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t prim,
+                               const uint32_t *idx, uint32_t nidx, uint32_t tag);
 /* ...and the native path's own state for the draw with that tag: it replaces
  * what it holds of st (and of vs, when given) with the state taken from
  * Direct3D at the game's draw call. Returns 1 when it did. Called after the
@@ -4851,7 +4852,8 @@ static void gl_draw_batch(void)
         NvGlVsState vs;
         build_vs_state(&vs, s_vx.kind);
         if (g_nv2a_vertex_observer)
-            g_nv2a_vertex_observer(&vs, (const uint32_t (*)[4])s_gpu.attr, g_nv2a_draw_tag);
+            g_nv2a_vertex_observer(&vs, (const uint32_t (*)[4])s_gpu.attr, s_gpu.prim, s_gpu.idx,
+                                   s_gpu.idx_count, g_nv2a_draw_tag);
         if (g_nv2a_native_state)
             g_nv2a_native_state(g_nv2a_draw_tag, &st, &vs);
         st.zdirect_off = 0;                    /* the shader decides per vertex */

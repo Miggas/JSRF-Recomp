@@ -42,7 +42,8 @@ extern uint32_t D3D__RenderState[];                 /* the library's render stat
 extern uint32_t D3D__TextureState[4][32];           /* ...and its texture stage states */
 extern uint32_t g_nv2a_draw_tag;                    /* nv2a_pb_exec.c */
 extern void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
-extern void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag);
+extern void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t prim,
+                                      const uint32_t *idx, uint32_t nidx, uint32_t tag);
 extern uint32_t D3D__DirtyFlags;
 extern int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 extern int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
@@ -552,6 +553,11 @@ typedef struct {
     float    fog_param[2];
     PortFF   ff;                     /* fixed function only */
     uint32_t rsv_set;                /* port_d3d_reserved: c[58], c[59], c[0], c[1] */
+    uint32_t prim, count, idx_hash;  /* the call's primitive, vertex count, its indices' hash */
+    uint32_t first_idx;
+    uint32_t vdata_hash, vdata_attr;  /* the first array's vertices as they were at the call */
+    uint8_t  has_vdata;
+    uint8_t  has_idx;
     float    rsv[16];
 } VSnap;
 
@@ -559,6 +565,18 @@ static uint32_t hash_words(const uint32_t *w, size_t n)
 {
     uint32_t h = 2166136261u;
     while (n--) h = (h ^ *w++) * 16777619u;
+    return h;
+}
+
+/* The bytes of vertices lo..hi of an array at addr with the stride given (whole records). The
+   port's view of Xbox memory is at the GPU addresses themselves (0x80000000 up). */
+static uint32_t vdata_hash(uint32_t addr, uint32_t stride, uint32_t lo, uint32_t hi)
+{
+    const uint8_t *p = (const uint8_t *)(uintptr_t)(addr + lo * stride);
+    size_t n = (size_t)(hi - lo + 1) * (stride ? stride : 16), i;
+    uint32_t h = 2166136261u;
+    if (addr < 0x80000000u || addr + (hi + 1) * stride > 0x84000000u) return 0;
+    for (i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
     return h;
 }
 
@@ -789,13 +807,13 @@ static void observe(const NvGlState *dec, uint32_t tag)
 /* the vertex side: one entry per thing compared */
 enum { V_MODE, V_NINS, V_PROG, V_CONST, V_ATTR, V_STRIDE, V_OFFSET, V_FOGON, V_FOGMODE, V_FOGBIAS,
        V_FOGSCALE, V_SKIN, V_MV, V_COMPOSITE, V_INVMV, V_TEXMATON, V_TEXMAT, V_TEXGEN, V_TEXPLANE,
-       V_LIGHTING, V_LIGHTSETUP, V_AMBIENT, V_LIGHTCOLOUR, V_LIGHTPLACE, V_VIEWPORT, V_PASSCONST, V_N };
+       V_LIGHTING, V_LIGHTSETUP, V_AMBIENT, V_LIGHTCOLOUR, V_LIGHTPLACE, V_VIEWPORT, V_PASSCONST, V_PRIM, V_COUNT, V_INDICES, V_VDATA, V_N };
 static const char *const g_vname[V_N] = {
     "mode", "program length", "program", "constants", "attr type/size", "attr stride", "attr offset",
     "fog enable", "fog mode", "fog bias", "fog scale",
     "skin mode", "model-view", "composite", "inverse mv", "texmat on", "texmat", "texgen", "texgen plane",
     "lighting", "light setup", "ambient", "light colour", "light place", "viewport c58/59",
-    "passthrough c0/1",
+    "passthrough c0/1", "primitive", "index count", "indices", "vertex data",
 };
 static unsigned long g_vff, g_vff_direct;
 static unsigned long g_used, g_used_vs, g_not_used;   /* stage 2 (below) */
@@ -900,7 +918,8 @@ static void observe_ff(const VSnap *v, const NvGlVsState *vs, uint32_t tag, uint
     }
 }
 
-static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag)
+static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t prim, const uint32_t *idx,
+                           uint32_t nidx, uint32_t tag)
 {
     const VSnap *v;
     uint32_t i, k;
@@ -909,6 +928,24 @@ static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uin
     if (v->tag != tag) { g_vlost++; return; }
     k = v->kind;
     g_vcompared++;
+    if (v->kind >= 1 && v->kind <= 4) {    /* the primitive and its vertices */
+        vnote(V_PRIM, v->prim == prim, tag, k, "native %u decoded %u", v->prim, prim);
+        vnote(V_COUNT, v->count == nidx, tag, k, "native %u decoded %u", v->count, nidx);
+        if (v->has_idx && v->count == nidx) {
+            uint32_t h = hash_words(idx, nidx);
+            vnote(V_INDICES, h == v->idx_hash, tag, k, "%u indices, the first native %u decoded %u", nidx,
+                  v->first_idx, nidx ? idx[0] : 0);
+        }
+        if (v->has_vdata && v->count == nidx && nidx) {
+            /* the same vertices now, when the executor draws them: a difference is the game having
+               changed them after its call, which a draw made at the call would not see */
+            uint32_t lo = 0xFFFFFFFFu, hi = 0, i, a = v->vdata_attr, h;
+            for (i = 0; i < nidx; i++) { if (idx[i] < lo) lo = idx[i]; if (idx[i] > hi) hi = idx[i]; }
+            h = vdata_hash(attr[a][0], attr[a][3], lo, hi);
+            vnote(V_VDATA, h == v->vdata_hash, tag, k, "attr %u at %08x, vertices %u..%u (stride %u) changed"
+                  " after the call", a, attr[a][0], lo, hi, attr[a][3]);
+        }
+    }
     if (vs->consts) {                    /* the reserved constants the library sets */
         const float *c = (const float *)vs->consts;
         if (v->rsv_set & 1) {
@@ -1273,9 +1310,11 @@ static void freport(void)
              " %lu without a tag\n", g_fasked, g_fcompared, g_fsame, g_fused, g_funtagged);
 }
 
-uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)
+uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint32_t count, uint32_t start,
+                                  const void *pindex)
 {
     Snap *s;
+    VSnap *v;
     if (g_on < 0)
         native_init();
     if (!g_on)
@@ -1290,6 +1329,32 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)
     s->has_ps = DEV_PTR(dev, DEV_PIXELSHADER) != NULL;
     g_vring[g_seq % RING].tag = g_seq;
     g_vring[g_seq % RING].kind = kind;
-    build_vertex(dev, kind, &g_vring[g_seq % RING]);
+    v = &g_vring[g_seq % RING];
+    build_vertex(dev, kind, v);
+    /* the vertices as the executor numbers them: a vertex buffer draw's run from StartVertex, an
+       indexed draw's 16-bit indices (the base goes into the arrays' addresses) */
+    v->prim = prim;
+    v->count = count;
+    v->has_idx = 0;
+    if (kind == 3 || (kind == 4 && pindex)) {
+        uint32_t h = 2166136261u, i;
+        const uint16_t *w = (const uint16_t *)pindex;
+        for (i = 0; i < count; i++)
+            h = (h ^ (kind == 3 ? start + i : w[i])) * 16777619u;
+        v->idx_hash = h;
+        v->first_idx = count ? (kind == 3 ? start : w[0]) : 0;
+        v->has_idx = 1;
+    }
+    v->has_vdata = 0;
+    if (v->has_idx && count && v->layout == 2 && v->has_off) {
+        uint32_t lo = 0xFFFFFFFFu, hi = 0, i, a = 0;
+        const uint16_t *w = (const uint16_t *)pindex;
+        if (kind == 3) { lo = start; hi = start + count - 1; }
+        else for (i = 0; i < count; i++) { if (w[i] < lo) lo = w[i]; if (w[i] > hi) hi = w[i]; }
+        while (!(v->has_off & (1u << a))) a++;
+        v->vdata_attr = a;
+        v->vdata_hash = vdata_hash(v->off[a], (v->fmt[a] >> 8) & 0xFF, lo, hi);
+        v->has_vdata = 1;
+    }
     return 0x7F000000u | g_seq;
 }
