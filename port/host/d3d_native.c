@@ -688,7 +688,8 @@ static uint32_t *g_clog;
 static volatile uint32_t g_cput;     /* dwords written, all told */
 static uint32_t g_cget;              /* ...applied (the executor's thread) */
 static float g_cimg[192][4];
-static uint32_t g_cimg_gen[192], g_cimg_now;
+static uint32_t g_cimg_gen[192], g_cimg_now = 0x80000000u;   /* far from the executor's generations:
+                                                                 a program moving between the two gets all of them */
 static int g_cimg_bad;               /* the log was overrun: the image is not to be trusted */
 static float g_rsv_last[16];
 static uint32_t g_rsv_last_set;
@@ -730,6 +731,19 @@ static void clog_apply(uint32_t upto)
         }
         g_cget += 1 + n;
     }
+}
+
+/* For the renderer: the registers changed after generation `since` (NvGlVsState.const_changed). */
+static int native_const_changed(uint32_t since, uint32_t *lo, uint32_t *hi)
+{
+    uint32_t i, l = 192, h = 0;
+    for (i = 0; i < 192; i++)
+        if ((int32_t)(g_cimg_gen[i] - since) > 0) {
+            if (i < l) l = i;
+            h = i + 1;
+        }
+    *lo = l; *hi = h;
+    return h > l;
 }
 
 /* At a draw (the game's thread): the reserved constants, logged when they change. */
@@ -901,6 +915,8 @@ static const char *const g_vname[V_N] = {
 };
 static unsigned long g_vff, g_vff_direct;
 static unsigned long g_used, g_used_vs, g_not_used;   /* stage 2 (below) */
+static int g_use_consts = -1;
+static unsigned long g_cused_draws;
 static unsigned long g_vbad[V_N], g_vseen[V_N], g_vcompared, g_vpass, g_vlost;
 static uint32_t g_vshown[V_N];
 static VSnap *g_vring;
@@ -933,8 +949,8 @@ static void vreport(void)
         port_log("  native: vertex %-15s differs in %lu of %lu\n", g_vname[i], g_vbad[i], g_vseen[i]);
     }
     port_log("  native: %u of %u vertex fields matched every draw\n", clean, seen);
-    port_log("  native: %lu draws drawn with Direct3D's state (%lu with its vertex state too), %lu with the"
-             " decoded state\n", g_used, g_used_vs, g_not_used);
+    port_log("  native: %lu draws drawn with Direct3D's state (%lu with its vertex state too, %lu with its"
+             " constants), %lu with the decoded state\n", g_used, g_used_vs, g_cused_draws, g_not_used);
 }
 
 /* n words of a and b: equal, or a note naming the first that differs */
@@ -1043,7 +1059,7 @@ static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uin
     if (v->mode == 3) { g_vpass++; return; }
     vnote(V_MODE, v->mode == vs->mode, tag, k, "native %u decoded %d", v->mode, vs->mode);
     clog_apply(v->cpos);
-    if (v->mode == NV_GL_VS_PROGRAM && vs->mode == NV_GL_VS_PROGRAM && vs->consts && !g_cimg_bad) {
+    if (v->mode == (uint8_t)vs->mode && vs->consts && !g_cimg_bad) {
         const uint32_t *a = (const uint32_t *)g_cimg, *b = (const uint32_t *)vs->consts;
         char list[120];
         unsigned nl = 0, nreg = 0, first = 0xFFFF;
@@ -1138,6 +1154,19 @@ static int native_state(uint32_t tag, NvGlState *st, NvGlVsState *vs)
     if (!vs) return 1;
     v = &g_vring[tag % RING];
     if (v->tag != tag || v->mode != (uint8_t)vs->mode) return 1;
+    if (g_use_consts < 0) {
+        const char *e = getenv("RECOMP_D3D_NATIVE_CONSTANTS");
+        g_use_consts = !(e && e[0] == '0');
+        port_log("native: vertex constants from the game's calls (%s)\n",
+                 g_use_consts ? "RECOMP_D3D_NATIVE_CONSTANTS=0 for the executor's" : "off");
+    }
+    clog_apply(v->cpos);
+    if (g_use_consts && !g_cimg_bad && vs->consts) {
+        vs->consts = &g_cimg[0][0];
+        vs->const_gen = g_cimg_now;
+        vs->const_changed = native_const_changed;
+        g_cused_draws++;
+    }
     if (v->mode == NV_GL_VS_PROGRAM) {
         const Prog *p;
         if (v->prog == 0xFFFF) return 1;

@@ -5473,7 +5473,8 @@ static void upload_vs(const NvGlVsState *vs)
             rb_u4fv(u_c, NV2A_VSH_CONSTANTS, vs->consts);
         } else {
             if (P->vs_const_gen && (uint32_t)(vs->const_gen - P->vs_const_gen) < (1u << 30)) {
-                if (!nv2a_vsh_constants_changed(P->vs_const_gen, &lo, &hi))
+                if (!(vs->const_changed ? vs->const_changed(P->vs_const_gen, &lo, &hi)
+                                        : nv2a_vsh_constants_changed(P->vs_const_gen, &lo, &hi)))
                     lo = hi = 0;
             }
             if (hi > (uint32_t)P->c_n)

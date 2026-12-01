@@ -137,6 +137,10 @@ typedef struct {
     /* both: the constants (FF reads c[59], the viewport offset) */
     const float *consts;
     uint32_t const_gen;
+    /* The registers changed after generation `since`, as [*lo, *hi); 0 when
+     * none did. NULL: the executor's constant memory (nv2a_vsh_constants_changed).
+     * A source of its own (the native path's) gives its own generations. */
+    int (*const_changed)(uint32_t since, uint32_t *lo, uint32_t *hi);
     /* fixed function (mode 1) -- row-major, as the executor keeps them */
     struct NvGlFF {
         float    composite[16], mv[4][16], inv_mv0[16];
