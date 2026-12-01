@@ -109,12 +109,13 @@ void     dsh_set_listener_factors(float distance_factor, float rolloff_factor); 
 void     dsh_set_cursor_lead(uint32_t handle, uint32_t bytes);
 void     dsh_stream_mark(uint32_t handle, uint32_t end_offset);
 
-/* I3DL2 REVERB. The listener's DSI3DL2LISTENER (levels in millibels, times
- * in seconds, diffusion and density in percent, HF reference in Hz); room
- * -10000 is off, the default. A voice feeds it when it is 3D (DirectSound's
- * default 3D mix bins carry the send) or its mix bins name DSH_MIXBIN_I3DL2,
- * scaled by its DSI3DL2BUFFER room level; the buffer's direct level scales
- * what it sends to the speakers. */
+/* I3DL2 REVERB: the APU model's (i3dl2_reverb.c). The listener's
+ * DSI3DL2LISTENER (levels in millibels, times in seconds, diffusion and
+ * density in percent, HF reference in Hz); off until set, and room -10000 is
+ * off. A voice feeds it when it is 3D on the default mix bins (DirectSound's
+ * carry the send) or its mix bins name DSH_MIXBIN_I3DL2, at its own level and
+ * its DSI3DL2BUFFER room level, falling off with distance by the room rolloff
+ * factors; the buffer's direct level scales what it sends to the speakers. */
 #define DSH_MIXBIN_I3DL2 10u
 typedef struct dsh_i3dl2 {
     int32_t room, room_hf;
@@ -125,7 +126,7 @@ typedef struct dsh_i3dl2 {
     float   reverb_delay, diffusion, density, hf_reference;
 } dsh_i3dl2;
 void     dsh_set_i3dl2_listener(const dsh_i3dl2 *p);
-void     dsh_set_i3dl2_source(uint32_t handle, int32_t room_mb, int32_t direct_mb);
+void     dsh_set_i3dl2_source(uint32_t handle, int32_t room_mb, int32_t direct_mb, float room_rolloff);
 
 uint32_t dsh_get_status(uint32_t handle);
 /* The play cursor, and a write cursor one mix quantum ahead of it, both

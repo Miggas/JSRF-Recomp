@@ -253,7 +253,7 @@ HRESULT WINAPI IDirectSound_SetVelocity(LPDIRECTSOUND p, FLOAT x, FLOAT y, FLOAT
 HRESULT WINAPI IDirectSound_SetDistanceFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)apply; dsh_set_listener_factors(f, -1.0f); return S_OK; }
 HRESULT WINAPI IDirectSound_SetDopplerFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)f; (void)apply; return S_OK; }
 HRESULT WINAPI IDirectSound_SetRolloffFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)apply; dsh_set_listener_factors(-1.0f, f); return S_OK; }
-// The I3DL2 reverb (the sewers' echo): the mixer's model of the audio DSP's
+// The I3DL2 reverb (the sewers' echo): the recomp's, tuned against the console (i3dl2_reverb.c)
 HRESULT WINAPI IDirectSound_SetI3DL2Listener(LPDIRECTSOUND p, LPCDSI3DL2LISTENER l, DWORD apply) {
 	(void)p; (void)apply;
 	if (!l) return S_OK;
@@ -264,11 +264,9 @@ HRESULT WINAPI IDirectSound_SetI3DL2Listener(LPDIRECTSOUND p, LPCDSI3DL2LISTENER
 	r.reverb = l->lReverb; r.reverb_delay = l->flReverbDelay;
 	r.diffusion = l->flDiffusion; r.density = l->flDensity; r.hf_reference = l->flHFReference;
 	static LONG last = 1;
-	if (l->lRoom != last) {
+	if (l->lRoom != last) {   // the reverb logs its settings ([APU-RV]); what feeds it is reported once
 		g_reverbSince = l->lRoom > -10000 ? Now() : 0.0;
 		last = l->lRoom;
-		port_log("sound: reverb %s (room %ld, decay %.2f s)\n", l->lRoom <= -10000 ? "off" : "on", (long)l->lRoom,
-		         l->flDecayTime);
 	}
 	dsh_set_i3dl2_listener(&r);
 	return S_OK;
@@ -337,7 +335,7 @@ HRESULT WINAPI IDirectSoundBuffer_SetDopplerFactor(LPDIRECTSOUNDBUFFER b, FLOAT 
 HRESULT WINAPI IDirectSoundBuffer_SetRolloffFactor(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)b; (void)f; (void)a; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetI3DL2Source(LPDIRECTSOUNDBUFFER b, LPCDSI3DL2BUFFER d, DWORD a) {
 	(void)a;
-	if (B(b)->mixed && d) dsh_set_i3dl2_source(H(B(b)), d->lRoom, d->lDirect);
+	if (B(b)->mixed && d) dsh_set_i3dl2_source(H(B(b)), d->lRoom, d->lDirect, d->flRoomRolloffFactor);
 	return S_OK;
 }
 

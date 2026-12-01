@@ -9,6 +9,7 @@ add_library(xbox_apu STATIC
     apu_core.c
     apu_vp.c
     apu_dsp.c
+    i3dl2_reverb.c      # the I3DL2 reverb, shared by apu_dsp.c and dsound_host.c
     apu_mmio_hook.c
     apu_xaudio2.c
     dsound_host.c       # the DSOUND lift's host model (andeecollard/jsrf-recomp)
