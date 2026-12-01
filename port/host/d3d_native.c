@@ -10,9 +10,10 @@
    the tag. The two are compared field by field: every field that always matches is a part of the
    translation proven against the path that draws today. The counts go to the log.
 
-   What is taken so far: the colour and depth surfaces, the raster state (depth, stencil, blend,
-   colour mask, cull, alpha test, polygon offset), the fog colour, and the register combiners when
-   a pixel shader is set. Textures, the fixed-function combiners and the vertex side follow.
+   What is taken so far: the colour and depth surfaces and their clip (multisampling, scissors),
+   the raster state (depth, stencil, blend, colour mask, cull, alpha test, polygon offset), the fog
+   colour, and the register combiners when a pixel shader is set (with the library's own final
+   combiner when the shader leaves it). Textures, the fixed-function combiners and the vertex side follow.
 
    RECOMP_D3D_NATIVE=0 turns it off. */
 #include <stdint.h>
@@ -41,11 +42,25 @@ enum {
     RS_FRONTFACE = 127, RS_CULLMODE = 128
 };
 
+enum { RS_FOGENABLE = 82, RS_SPECULARENABLE = 93, RS_MULTISAMPLEMODE = 135, RS_MULTISAMPLERENDERTARGETMODE = 136 };
+
 /* The device (XDK/D3D/device.h): the fields read here, by offset */
 #define DEV_PIXELSHADER   0x370
+#define DEV_SHADERSPECFOG 0x374
+#define DEV_SSSCALEX      0x454     /* m_SuperSampleScaleX, Y */
+#define DEV_SSSCALEY      0x458
+#define DEV_AASCALEX      0x464     /* m_AntiAliasScaleX, Y */
+#define DEV_AASCALEY      0x468
 #define DEV_RENDERTARGET  0x2070
 #define DEV_ZBUFFER       0x2074
+#define DEV_FRAMEBUFFER0  0x207c    /* m_pFrameBuffer[0], [1] */
+#define DEV_FRAMEBUFFER1  0x2080
+#define DEV_SCISSORRECTS  0x21dc    /* D3DRECT[8]: x1, y1, x2, y2 */
+#define DEV_SCISSORCOUNT  0x225c
+#define DEV_SCISSOREXCL   0x2260
 #define DEV_PTR(d, off)   (*(void **)((uint8_t *)(d) + (off)))
+#define DEV_U32(d, off)   (*(uint32_t *)((uint8_t *)(d) + (off)))
+#define DEV_F32(d, off)   (*(float *)((uint8_t *)(d) + (off)))
 
 /* A surface (D3DPixelContainer): Common, Data, Lock, Format, Size */
 typedef struct { uint32_t common, data, lock, format, size; } Surface;
@@ -69,6 +84,19 @@ static uint32_t gpu_va(uint32_t data)
     return data < 0x04000000u ? 0x80000000u + data : data;
 }
 
+static void surface_size(const Surface *s, uint32_t *w, uint32_t *h)
+{
+    if (s->size) {
+        *w = (s->size & 0xFFF) + 1;
+        *h = ((s->size >> 12) & 0xFFF) + 1;
+    } else {
+        *w = 1u << ((s->format >> 20) & 0xF);
+        *h = 1u << ((s->format >> 24) & 0xF);
+    }
+}
+
+static uint32_t round_f(float x) { return (uint32_t)(int)(x + 0.5f); }
+
 static int build_state(void *dev, NvGlState *st)
 {
     const uint32_t *rs = D3D__RenderState;
@@ -83,25 +111,56 @@ static int build_state(void *dev, NvGlState *st)
     bpp = surface_bpp(fmt);
     if (!bpp)
         return 0;
-    if (rt->size) {
-        w = (rt->size & 0xFFF) + 1;
-        h = ((rt->size >> 12) & 0xFFF) + 1;
-        pitch = ((rt->size >> 24) + 1) * 64;
-    } else {
-        w = 1u << ((rt->format >> 20) & 0xF);
-        h = 1u << ((rt->format >> 24) & 0xF);
-        pitch = w * bpp;
-    }
+    surface_size(rt, &w, &h);
+    pitch = rt->size ? ((rt->size >> 24) + 1) * 64 : w * bpp;
     st->surf_va = gpu_va(rt->data);
     st->bpp = bpp;
     st->pitch = pitch;
     st->width = pitch / bpp;
-    st->height = h;
-    if (st->width == 640 && st->height < 480)   /* as the executor keeps the screen */
-        st->height = 480;
+    {
+        /* The surface clip, as SetRenderTarget gives it: the back buffer's is the size after the
+           anti-aliasing filter times its scale (no bigger than the buffer); multisampling halves
+           it, in x (2x) or both (4x) */
+        uint32_t cw = w, ch = h, ms;
+        const Surface *fb0 = (const Surface *)DEV_PTR(dev, DEV_FRAMEBUFFER0);
+        const Surface *fb1 = (const Surface *)DEV_PTR(dev, DEV_FRAMEBUFFER1);
+        if (rt == fb0 && fb1) {
+            uint32_t w1, h1;
+            surface_size(fb1, &w1, &h1);
+            ms = rs[RS_MULTISAMPLEMODE];
+            cw = round_f(DEV_F32(dev, DEV_AASCALEX) * (float)w1);
+            ch = round_f(DEV_F32(dev, DEV_AASCALEY) * (float)h1);
+            if (cw > w) cw = w;
+            if (ch > h) ch = h;
+        } else
+            ms = rs[RS_MULTISAMPLERENDERTARGETMODE];
+        if (ms != 0) {
+            cw = (cw + 1) >> 1;
+            if (ms == 2)
+                ch = (ch + 1) >> 1;
+        }
+        st->clip_x = 0; st->clip_y = 0; st->clip_w = cw; st->clip_h = ch;
+        st->height = ch;
+        if (st->width == 640 && st->height < 480)   /* as the executor keeps the screen */
+            st->height = 480;
+        st->sclip_x = 0; st->sclip_w = cw ? cw : st->width;
+        /* narrowed to the first scissor rectangle (inclusive scissors only), as the executor does
+           with window clip 0 (gl_state) */
+        if (DEV_U32(dev, DEV_SCISSORCOUNT) && !DEV_U32(dev, DEV_SCISSOREXCL)) {
+            const int32_t *r = (const int32_t *)((uint8_t *)dev + DEV_SCISSORRECTS);
+            float xs = DEV_F32(dev, DEV_SSSCALEX), ys = DEV_F32(dev, DEV_SSSCALEY);
+            uint32_t wx0 = round_f(xs * (float)r[0]), wx1 = round_f(xs * (float)r[2]) - 1;
+            uint32_t wy0 = round_f(ys * (float)r[1]), wy1 = round_f(ys * (float)r[3]) - 1;
+            uint32_t cx1 = cw ? cw - 1 : st->width - 1, cy1 = ch ? ch - 1 : st->height - 1;
+            uint32_t x0 = wx0, x1 = wx1 < cx1 ? wx1 : cx1, y0 = wy0, y1 = wy1 < cy1 ? wy1 : cy1;
+            if (x1 >= x0 && y1 >= y0 && (x0 != 0 || x1 != cx1 || y0 != 0 || y1 != cy1)) {
+                st->clip_x = x0; st->clip_w = x1 - x0 + 1;
+                st->clip_y = y0; st->clip_h = y1 - y0 + 1;
+                st->ws_box = (float)st->clip_h < 0.45f * (float)st->height;
+            }
+        }
+    }
     st->surf_has_alpha = fmt == 0x06 || fmt == 0x12;
-    st->clip_x = 0; st->clip_y = 0; st->clip_w = w; st->clip_h = h;
-    st->sclip_x = 0; st->sclip_w = w;
     st->zeta_key = zb ? zb->data : 0;
     {
         uint32_t zf = zb ? (zb->format >> 8) & 0xFF : 0;
@@ -154,8 +213,18 @@ static int build_state(void *dev, NvGlState *st)
             st->rc.color_icw[i] = rs[34 + i];
             st->rc.color_ocw[i] = rs[45 + i];
         }
-        st->rc.final0 = rs[8];
-        st->rc.final1 = rs[9];
+        /* the final combiner is the shader's only when it uses the specular/fog stage; otherwise
+           the library sets its own (fog, or diffuse plus specular) */
+        if (DEV_U32(dev, DEV_SHADERSPECFOG)) {
+            st->rc.final0 = rs[8];
+            st->rc.final1 = rs[9];
+        } else {
+            if (rs[RS_FOGENABLE])
+                st->rc.final0 = 0x130c0300u + (rs[RS_SPECULARENABLE] ? 0x20000u : 0);
+            else
+                st->rc.final0 = rs[RS_SPECULARENABLE] ? 0xeu : 0xcu;
+            st->rc.final1 = 0x1c80u;
+        }
         st->rc.final_c0 = rs[43];
         st->rc.final_c1 = rs[44];
         st->rc.control = rs[53];
@@ -192,7 +261,7 @@ static Field g_f[] = {
     FLD(rc.color_icw, 8, 1), FLD(rc.alpha_icw, 8, 1), FLD(rc.color_ocw, 8, 1), FLD(rc.alpha_ocw, 8, 1),
     FLD(rc.factor0, 8, 1), FLD(rc.factor1, 8, 1), FLD(rc.final0, 1, 1), FLD(rc.final1, 1, 1),
     FLD(rc.final_c0, 1, 1), FLD(rc.final_c1, 1, 1), FLD(rc.control, 1, 1), FLD(rc.other_input, 1, 1),
-    FLD(clip_plane_mode, 1, 1),
+    FLD(clip_plane_mode, 1, 1), FLD(ws_box, 1, 0), FLD(sclip_w, 1, 0),
 };
 #define NF (sizeof g_f / sizeof g_f[0])
 static unsigned long g_compared, g_untagged, g_lost, g_draws, g_nostate, g_ps_draws;

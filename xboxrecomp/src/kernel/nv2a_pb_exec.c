@@ -7095,6 +7095,7 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
             s_gpu.prim = 0;
             s_gpu.inline_count = 0;
             s_gpu.imm_count = 0;
+            g_nv2a_draw_tag = 0;   /* a draw tag covers one draw: later ones are D3D's own */
         }
         break;
 
