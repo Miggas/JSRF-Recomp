@@ -952,7 +952,7 @@ index 7713125..de7b1fc 100644
 @@ -16,0 +32 @@ DWORD D3D__RenderState[82];
 +#endif
 diff --git a/src/XDK/D3D/lazy.cpp b/src/XDK/D3D/lazy.cpp
-index e3e2572..9c01393 100644
+index e3e2572..2045cc5 100644
 --- a/src/XDK/D3D/lazy.cpp
 +++ b/src/XDK/D3D/lazy.cpp
 @@ -453,0 +454,5 @@ __forceinline DWORD MinFilter(DWORD MinFilter, DWORD MipFilter)
@@ -961,6 +961,217 @@ index e3e2572..9c01393 100644
 +    if (MinFilter - 1 >= 2) MinFilter = 2;
 +    if (MipFilter >= 3) MipFilter = 0;
 +#endif
+@@ -1699,0 +1705,210 @@ void WINAPI LazySetTransform(
++#ifdef JSRF_PORT
++// port: the native drawing path reads the fixed-function vertex state from here
++// (port/include/port_ff.h): the values LazySetTransform, LazySetTextureTransform, LazySetLights
++// and SetTextureState_TexCoordIndex send, worked out with the same math, written to a structure
++// instead of the push buffer.
++} // namespace D3D
++#include "port_ff.h"
++namespace D3D {
++
++extern "C" void __cdecl port_d3d_ff(PortFF *o)
++{
++    CDevice *pDevice = g_pDevice;
++    D3DALIGN D3DMATRIX modelView, inverse, composite;
++    DWORD stage, i;
++    float scratch[17];
++
++    // transforms
++    o->skin = D3D__RenderState[D3DRS_VERTEXBLEND];
++    o->matrices = !(D3D__DirtyFlags & D3DDIRTYFLAG_DIRECT_MODELVIEW);
++    o->inverse = 0;
++    if (o->matrices)
++    {
++        BOOL needInverse = pDevice->m_TexGenInverseNeeded || D3D__RenderState[D3DRS_LIGHTING];
++
++        for (i = 0; i < (o->skin ? 4u : 1u); i++)
++        {
++            MatrixProduct4x4(&modelView, &pDevice->m_Transform[D3DTS_WORLD + i],
++                             &pDevice->m_Transform[D3DTS_VIEW]);
++            DumpMatrixTransposed((volatile DWORD *)scratch, 0, &modelView);
++            memcpy(o->mv[i], scratch + 1, 16 * sizeof(float));
++            if (i == 0)
++            {
++                if (needInverse)
++                {
++                    Inverse4x4(&inverse, &modelView, !D3D__RenderState[D3DRS_NORMALIZENORMALS]);
++                    memcpy(o->inv_mv0, &inverse, 12 * sizeof(float));
++                    o->inverse = 1;
++                }
++                if (!o->skin)
++                {
++                    MatrixProduct4x4(&composite, &modelView, &pDevice->m_ProjectionViewportTransform);
++                    DumpMatrixTransposed((volatile DWORD *)scratch, 0, &composite);
++                }
++                else
++                    DumpMatrixTransposed((volatile DWORD *)scratch, 0, &pDevice->m_ProjectionViewportTransform);
++                memcpy(o->composite, scratch + 1, 16 * sizeof(float));
++            }
++        }
++    }
++
++    // texture coordinates: the generation mode and the matrices
++    for (stage = 0; stage < 4; stage++)
++    {
++        DWORD texCoord = D3D__TextureState[stage][28];
++        DWORD transformFlags = D3D__TextureState[stage][21];
++        DWORD mode;
++
++        switch (texCoord & 0xffff0000)
++        {
++        case 0x00010000: mode = 0x8511; break;   // camera space normal: NORMAL_MAP
++        case 0x00020000: mode = 0x2400; break;   // camera space position: EYE_LINEAR
++        case 0x00030000: mode = 0x8512; break;   // reflection vector: REFLECTION_MAP
++        case 0x00040000: mode = 0x2401; break;   // object: OBJECT_LINEAR
++        case 0x00050000: mode = 0x2402; break;   // sphere: SPHERE_MAP
++        default:         mode = 0;      break;
++        }
++        o->texgen[stage][0] = o->texgen[stage][1] = o->texgen[stage][2] = mode;
++
++        o->texmat_on[stage] = transformFlags != 0;
++        if (transformFlags)
++        {
++            DWORD inCount;
++            if (texCoord & 0xffff0000)
++                inCount = 3;
++            else
++            {
++                inCount = (pDevice->m_pVertexShader->Dimensionality >> (8 * (texCoord & 0xffff))) & 0xff;
++                if (inCount == 0)
++                    inCount = 2;
++            }
++            DWORD matrixType = (inCount << 8) | ((transformFlags & 0xff) << 4)
++                             | ((transformFlags & D3DTTFF_PROJECTED) != 0);
++            D3DMATRIX *pMatrix = &pDevice->m_Transform[D3DTS_TEXTURE0 + stage];
++            FLOAT *pDst = o->texmat[stage];
++            memset(pDst, 0, 16 * sizeof(float));
++            switch (matrixType)
++            {
++            case 0x220: SetTextureTransformMatrixType220(pDst, pMatrix); break;
++            case 0x230: SetTextureTransformMatrixType230(pDst, pMatrix); break;
++            case 0x231: SetTextureTransformMatrixType231(pDst, pMatrix); break;
++            case 0x241: SetTextureTransformMatrixType241(pDst, pMatrix); break;
++            case 0x320: SetTextureTransformMatrixType320(pDst, pMatrix); break;
++            case 0x330: SetTextureTransformMatrixType330(pDst, pMatrix); break;
++            case 0x331: SetTextureTransformMatrixType331(pDst, pMatrix); break;
++            case 0x341: SetTextureTransformMatrixType341(pDst, pMatrix); break;
++            default: o->texmat_on[stage] = 2; break;   // a type the library does not handle
++            }
++        }
++    }
++
++    // lights
++    o->lighting = D3D__RenderState[D3DRS_LIGHTING] != 0;
++    o->nlights = 0;
++    o->enable_mask = 0;
++    if (!o->lighting)
++        return;
++    o->specular_on = TRUE;
++    DWORD colorMaterial = GetColorMaterial();
++    o->color_material = colorMaterial;
++    {
++        // SetSceneAmbientAndMaterialEmission, the front side
++        DWORD ambient = D3D__RenderState[D3DRS_AMBIENT];
++        D3DMATERIAL8 *pMaterial = &pDevice->m_Material;
++        FLOAT ambientR = D3DVAL(RGBA_GETRED(ambient)) / 255.0f;
++        FLOAT ambientG = D3DVAL(RGBA_GETGREEN(ambient)) / 255.0f;
++        FLOAT ambientB = D3DVAL(RGBA_GETBLUE(ambient)) / 255.0f;
++        FLOAT emissiveR, emissiveG, emissiveB;
++        if (colorMaterial & COLOR_MATERIAL_AMBIENT)
++        {
++            emissiveR = ambientR; emissiveG = ambientG; emissiveB = ambientB;
++            ambientR = pMaterial->Emissive.r; ambientG = pMaterial->Emissive.g; ambientB = pMaterial->Emissive.b;
++        }
++        else if (colorMaterial & COLOR_MATERIAL_EMISSIVE)
++        {
++            ambientR = ambientR * pMaterial->Ambient.r;
++            ambientG = ambientG * pMaterial->Ambient.g;
++            ambientB = ambientB * pMaterial->Ambient.b;
++            emissiveR = emissiveG = emissiveB = 1.0f;
++        }
++        else
++        {
++            ambientR = (ambientR * pMaterial->Ambient.r) + pMaterial->Emissive.r;
++            ambientG = (ambientG * pMaterial->Ambient.g) + pMaterial->Emissive.g;
++            ambientB = (ambientB * pMaterial->Ambient.b) + pMaterial->Emissive.b;
++            emissiveR = emissiveG = emissiveB = 0.0f;
++        }
++        o->scene_ambient[0] = ambientR; o->scene_ambient[1] = ambientG; o->scene_ambient[2] = ambientB;
++        o->emission[0] = emissiveR; o->emission[1] = emissiveG; o->emission[2] = emissiveB;
++        o->mat_alpha = pMaterial->Diffuse.a;
++    }
++
++    DWORD lightNum = 0;
++    for (Light *pLight = pDevice->m_pActiveLights; pLight != NULL; pLight = pLight->pNext)
++    {
++        // SetLightColors, the front side
++        D3DMATERIAL8 *pMaterial = &pDevice->m_Material;
++        D3DVECTOR pos, dir, hv;
++        float *a = o->l_amb[lightNum], *d = o->l_dif[lightNum], *sp = o->l_spc[lightNum];
++        if (!(colorMaterial & COLOR_MATERIAL_AMBIENT))
++        {
++            a[0] = pMaterial->Ambient.r * pLight->Light8.Ambient.r;
++            a[1] = pMaterial->Ambient.g * pLight->Light8.Ambient.g;
++            a[2] = pMaterial->Ambient.b * pLight->Light8.Ambient.b;
++        }
++        else
++        {
++            a[0] = pLight->Light8.Ambient.r; a[1] = pLight->Light8.Ambient.g; a[2] = pLight->Light8.Ambient.b;
++        }
++        if (!(colorMaterial & COLOR_MATERIAL_DIFFUSE))
++        {
++            d[0] = pMaterial->Diffuse.r * pLight->Light8.Diffuse.r;
++            d[1] = pMaterial->Diffuse.g * pLight->Light8.Diffuse.g;
++            d[2] = pMaterial->Diffuse.b * pLight->Light8.Diffuse.b;
++        }
++        else
++        {
++            d[0] = pLight->Light8.Diffuse.r; d[1] = pLight->Light8.Diffuse.g; d[2] = pLight->Light8.Diffuse.b;
++        }
++        if (!(colorMaterial & COLOR_MATERIAL_SPECULAR))
++        {
++            sp[0] = pMaterial->Specular.r * pLight->Light8.Specular.r;
++            sp[1] = pMaterial->Specular.g * pLight->Light8.Specular.g;
++            sp[2] = pMaterial->Specular.b * pLight->Light8.Specular.b;
++        }
++        else
++        {
++            sp[0] = pLight->Light8.Specular.r; sp[1] = pLight->Light8.Specular.g; sp[2] = pLight->Light8.Specular.b;
++        }
++
++        if (pLight->Light8.Type == D3DLIGHT_DIRECTIONAL)
++        {
++            o->enable_mask |= (NV097_SET_LIGHT_ENABLE_MASK_LIGHT0_INFINITE << (lightNum << 1));
++            XformBy4x3(&dir, &pLight->Direction, 0.f, &pDevice->m_Transform[D3DTS_VIEW]);
++            NormalizeVector3(&dir);
++            AddVectors3(&hv, &dir, &g_EyeDirection);
++            NormalizeVector3(&hv);
++            o->l_range[lightNum] = 1e30f;
++            o->l_half[lightNum][0] = hv.x; o->l_half[lightNum][1] = hv.y; o->l_half[lightNum][2] = hv.z;
++            o->l_dir[lightNum][0] = dir.x; o->l_dir[lightNum][1] = dir.y; o->l_dir[lightNum][2] = dir.z;
++        }
++        else
++        {
++            o->l_range[lightNum] = pLight->Light8.Range;
++            XformBy4x3(&pos, &pLight->Light8.Position, 1.0f, &pDevice->m_Transform[D3DTS_VIEW]);
++            o->l_pos[lightNum][0] = pos.x; o->l_pos[lightNum][1] = pos.y; o->l_pos[lightNum][2] = pos.z;
++            o->l_att[lightNum][0] = pLight->Light8.Attenuation0;
++            o->l_att[lightNum][1] = pLight->Light8.Attenuation1;
++            o->l_att[lightNum][2] = pLight->Light8.Attenuation2;
++            if (pLight->Light8.Type == D3DLIGHT_POINT)
++                o->enable_mask |= (NV097_SET_LIGHT_ENABLE_MASK_LIGHT0_LOCAL << (lightNum << 1));
++            else
++                o->enable_mask |= (NV097_SET_LIGHT_ENABLE_MASK_LIGHT0_SPOT << (lightNum << 1));
++        }
++        if (++lightNum == 8)
++            break;
++    }
++    o->nlights = lightNum;
++}
++#endif
++
 diff --git a/src/XDK/D3D/math.cpp b/src/XDK/D3D/math.cpp
 index 06a6563..e361886 100644
 --- a/src/XDK/D3D/math.cpp

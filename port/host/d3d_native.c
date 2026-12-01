@@ -19,8 +19,9 @@
    The vertex side has its own observer (the executor's GPU vertex path): which program runs,
    packed as the renderer takes it (nv2a_vsh_pack_program on the device's copy of the program
    slots), the game's constants c[96..191], the vertex arrays as SetStateVB/SetStateUP lay them
-   out (type, size, stride, address) and the fog mode and parameters. The fixed-function
-   matrices and lights follow.
+   out (type, size, stride, address) and the fog mode and parameters; and for the fixed-function
+   pipeline the matrices, texture coordinate generation and matrices, and the lights, as
+   port_d3d_ff (XDK/D3D/lazy.cpp) derives them.
 
    RECOMP_D3D_NATIVE=0 turns it off. */
 #include <stdint.h>
@@ -30,6 +31,7 @@
 #include <windows.h>
 #include "nv2a_gl.h"
 #include "nv2a_vsh_interp.h"
+#include "../include/port_ff.h"
 #include "d3d/d3d8_swizzle.h"
 #include <math.h>
 #include <stdarg.h>
@@ -537,6 +539,7 @@ typedef struct {
     int32_t  fog_enable;
     uint32_t fog_mode;
     float    fog_param[2];
+    PortFF   ff;                     /* fixed function only */
 } VSnap;
 
 static uint32_t hash_words(const uint32_t *w, size_t n)
@@ -567,6 +570,8 @@ static void build_vertex(void *dev, uint32_t kind, VSnap *v)
         for (i = 0; i < VS_GROUPS; i++)
             v->const_hash[i] = hash_words((const uint32_t *)((uint8_t *)dev + DEV_VSCONSTS) + (96 + i * 8) * 4, 32);
     }
+    if (v->mode == NV_GL_VS_FF)
+        port_d3d_ff(&v->ff);
     v->layout = 0;
     v->has_off = 0;
     if (vsh && kind >= 1 && kind <= 4 && !(D3D__DirtyFlags & DIRTY_DIRECT_INPUT)) {
@@ -749,11 +754,15 @@ static void observe(const NvGlState *dec, uint32_t tag)
 
 /* the vertex side: one entry per thing compared */
 enum { V_MODE, V_NINS, V_PROG, V_CONST, V_ATTR, V_STRIDE, V_OFFSET, V_FOGON, V_FOGMODE, V_FOGBIAS,
-       V_FOGSCALE, V_N };
+       V_FOGSCALE, V_SKIN, V_MV, V_COMPOSITE, V_INVMV, V_TEXMATON, V_TEXMAT, V_TEXGEN, V_TEXPLANE,
+       V_LIGHTING, V_LIGHTSETUP, V_AMBIENT, V_LIGHTCOLOUR, V_LIGHTPLACE, V_N };
 static const char *const g_vname[V_N] = {
     "mode", "program length", "program", "constants", "attr type/size", "attr stride", "attr offset",
     "fog enable", "fog mode", "fog bias", "fog scale",
+    "skin mode", "model-view", "composite", "inverse mv", "texmat on", "texmat", "texgen", "texgen plane",
+    "lighting", "light setup", "ambient", "light colour", "light place",
 };
+static unsigned long g_vff, g_vff_direct;
 static unsigned long g_vbad[V_N], g_vseen[V_N], g_vcompared, g_vpass, g_vlost;
 static uint32_t g_vshown[V_N];
 static VSnap *g_vring;
@@ -777,8 +786,8 @@ static void vnote(int f, int same, uint32_t tag, uint32_t kind, const char *fmt,
 static void vreport(void)
 {
     unsigned i, clean = 0, seen = 0;
-    port_log("  native: vertex side: %lu draws compared, %lu with the passthrough program, %lu tags too old\n",
-             g_vcompared, g_vpass, g_vlost);
+    port_log("  native: vertex side: %lu draws compared, %lu with the passthrough program, %lu fixed function"
+             " (%lu after SetModelView), %lu tags too old\n", g_vcompared, g_vpass, g_vff, g_vff_direct, g_vlost);
     for (i = 0; i < V_N; i++) {
         if (!g_vseen[i]) continue;
         seen++;
@@ -786,6 +795,71 @@ static void vreport(void)
         port_log("  native: vertex %-15s differs in %lu of %lu\n", g_vname[i], g_vbad[i], g_vseen[i]);
     }
     port_log("  native: %u of %u vertex fields matched every draw\n", clean, seen);
+}
+
+/* n words of a and b: equal, or a note naming the first that differs */
+static void vcmpw(int f, const void *pa, const void *pb, unsigned n, uint32_t tag, uint32_t k, const char *what,
+                  int idx)
+{
+    const uint32_t *a = (const uint32_t *)pa, *b = (const uint32_t *)pb;
+    unsigned i;
+    for (i = 0; i < n && a[i] == b[i]; i++) ;
+    if (i == n) { vnote(f, 1, tag, k, ""); return; }
+    {
+        float fa, fb;
+        memcpy(&fa, &a[i], 4); memcpy(&fb, &b[i], 4);
+        vnote(f, 0, tag, k, "%s %d [%u]: native %08x (%g) decoded %08x (%g)", what, idx, i, a[i], fa, b[i], fb);
+    }
+}
+
+static void observe_ff(const VSnap *v, const NvGlVsState *vs, uint32_t tag, uint32_t k)
+{
+    static const float ident[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
+    const PortFF *ff = &v->ff;
+    unsigned i;
+    g_vff++;
+    vnote(V_SKIN, (uint32_t)vs->ff.skin_mode == ff->skin, tag, k, "native %u decoded %d", ff->skin, vs->ff.skin_mode);
+    if (!ff->matrices) g_vff_direct++;
+    else {
+        vcmpw(V_MV, ff->mv[0], vs->ff.mv[0], 16, tag, k, "matrix", 0);
+        if (ff->skin)
+            for (i = 1; i < 4; i++) vcmpw(V_MV, ff->mv[i], vs->ff.mv[i], 16, tag, k, "matrix", (int)i);
+        vcmpw(V_COMPOSITE, ff->composite, vs->ff.composite, 16, tag, k, "matrix", 0);
+        if (ff->inverse) vcmpw(V_INVMV, ff->inv_mv0, vs->ff.inv_mv0, 12, tag, k, "matrix", 0);
+    }
+    for (i = 0; i < 4; i++) {
+        uint32_t on = ff->texmat_on[i] != 0;
+        vnote(V_TEXMATON, on == (uint32_t)vs->ff.texmat_on[i], tag, k, "stage %u: native %u decoded %d", i, on,
+              vs->ff.texmat_on[i]);
+        if (ff->texmat_on[i] == 1 && vs->ff.texmat_on[i])
+            vcmpw(V_TEXMAT, ff->texmat[i], vs->ff.texmat[i], 16, tag, k, "stage", (int)i);
+        vcmpw(V_TEXGEN, ff->texgen[i], vs->ff.texgen[i], 3, tag, k, "stage", (int)i);
+        vcmpw(V_TEXPLANE, ident, vs->ff.texplane[i], 16, tag, k, "stage", (int)i);
+    }
+    vnote(V_LIGHTING, ff->lighting == (uint32_t)(vs->ff.lighting != 0), tag, k, "native %u decoded %d",
+          ff->lighting, vs->ff.lighting);
+    if (!ff->lighting || !vs->ff.lighting) return;
+    vnote(V_LIGHTSETUP, ff->specular_on == vs->ff.specular_on && ff->color_material == vs->ff.color_material
+          && ff->enable_mask == vs->ff.light_enable, tag, k,
+          "specular %u/%u, colour material %x/%x, lights %x/%x (native/decoded)", ff->specular_on,
+          vs->ff.specular_on, ff->color_material, vs->ff.color_material, ff->enable_mask, vs->ff.light_enable);
+    vcmpw(V_AMBIENT, ff->scene_ambient, vs->ff.scene_ambient, 3, tag, k, "scene", 0);
+    vcmpw(V_AMBIENT, ff->emission, vs->ff.emission, 3, tag, k, "emission", 0);
+    vcmpw(V_AMBIENT, &ff->mat_alpha, &vs->ff.mat_alpha, 1, tag, k, "alpha", 0);
+    for (i = 0; i < ff->nlights; i++) {
+        uint32_t type = (ff->enable_mask >> (2 * i)) & 3;
+        vcmpw(V_LIGHTCOLOUR, ff->l_amb[i], vs->ff.l_amb[i], 3, tag, k, "ambient of light", (int)i);
+        vcmpw(V_LIGHTCOLOUR, ff->l_dif[i], vs->ff.l_dif[i], 3, tag, k, "diffuse of light", (int)i);
+        vcmpw(V_LIGHTCOLOUR, ff->l_spc[i], vs->ff.l_spc[i], 3, tag, k, "specular of light", (int)i);
+        vcmpw(V_LIGHTPLACE, &ff->l_range[i], &vs->ff.l_range[i], 1, tag, k, "range of light", (int)i);
+        if (type == 1) {
+            vcmpw(V_LIGHTPLACE, ff->l_half[i], vs->ff.l_half[i], 3, tag, k, "half vector of light", (int)i);
+            vcmpw(V_LIGHTPLACE, ff->l_dir[i], vs->ff.l_dir[i], 3, tag, k, "direction of light", (int)i);
+        } else {
+            vcmpw(V_LIGHTPLACE, ff->l_pos[i], vs->ff.l_pos[i], 3, tag, k, "position of light", (int)i);
+            vcmpw(V_LIGHTPLACE, ff->l_att[i], vs->ff.l_att[i], 3, tag, k, "attenuation of light", (int)i);
+        }
+    }
 }
 
 static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag)
@@ -810,6 +884,8 @@ static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uin
             vnote(V_CONST, v->const_hash[i] == hc, tag, k, "c[%u..%u]", 96 + i * 8, 103 + i * 8);
         }
     }
+    if (v->mode == NV_GL_VS_FF && vs->mode == NV_GL_VS_FF)
+        observe_ff(v, vs, tag, k);
     if (v->layout) {
         for (i = 0; i < 16; i++) {
             uint32_t t = v->fmt[i] & 15, n = (v->fmt[i] >> 4) & 15, str = (v->fmt[i] >> 8) & 0xFF;
