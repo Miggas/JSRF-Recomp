@@ -14,7 +14,13 @@
    modes, enable), the colour and depth surfaces and their clip (multisampling, scissors),
    the raster state (depth, stencil, blend, colour mask, cull, alpha test, polygon offset), the fog
    colour, and the register combiners: a pixel shader's (with the library's own final combiner
-   when the shader leaves it), or the fixed-function texture stages built into combiner stages. Textures, the fixed-function combiners and the vertex side follow.
+   when the shader leaves it), or the fixed-function texture stages built into combiner stages.
+
+   The vertex side has its own observer (the executor's GPU vertex path): which program runs,
+   packed as the renderer takes it (nv2a_vsh_pack_program on the device's copy of the program
+   slots), the game's constants c[96..191], the vertex arrays as SetStateVB/SetStateUP lay them
+   out (type, size, stride, address) and the fog mode and parameters. The fixed-function
+   matrices and lights follow.
 
    RECOMP_D3D_NATIVE=0 turns it off. */
 #include <stdint.h>
@@ -23,8 +29,10 @@
 #include <string.h>
 #include <windows.h>
 #include "nv2a_gl.h"
+#include "nv2a_vsh_interp.h"
 #include "d3d/d3d8_swizzle.h"
 #include <math.h>
+#include <stdarg.h>
 
 void port_log(const char *fmt, ...);
 
@@ -32,6 +40,10 @@ extern uint32_t D3D__RenderState[];                 /* the library's render stat
 extern uint32_t D3D__TextureState[4][32];           /* ...and its texture stage states */
 extern uint32_t g_nv2a_draw_tag;                    /* nv2a_pb_exec.c */
 extern void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
+extern void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag);
+extern uint32_t D3D__DirtyFlags;
+void *__cdecl port_d3d_streams(void);              /* D3D::g_Stream[16] (draw.cpp) */
+uint8_t *__cdecl port_d3d_slot_mapping(void);      /* g_SlotMapping[32] */
 
 /* Render states (Xbox numbering: 0-81 are pushed as they are, to the method in
    D3DSIMPLERENDERSTATEENCODE) */
@@ -65,9 +77,25 @@ enum { RS_FOGENABLE = 82, RS_SPECULARENABLE = 93, RS_MULTISAMPLEMODE = 135, RS_M
 #define DEV_SCISSORRECTS  0x21dc    /* D3DRECT[8]: x1, y1, x2, y2 */
 #define DEV_SCISSORCOUNT  0x225c
 #define DEV_SCISSOREXCL   0x2260
+#define DEV_INDEXBASE     0x01c     /* m_IndexBase */
+#define DEV_VSHADER       0x380     /* m_pVertexShader */
+#define DEV_VSSTART       0x388     /* m_VertexShaderStart */
+#define DEV_VSCONSTS      0xb98     /* m_VertexShaderConstants[192][4] */
+#define DEV_VSSLOTS       0x1798    /* m_VertexShaderProgramSlots[136][4] */
 #define DEV_PTR(d, off)   (*(void **)((uint8_t *)(d) + (off)))
 #define DEV_U32(d, off)   (*(uint32_t *)((uint8_t *)(d) + (off)))
 #define DEV_F32(d, off)   (*(float *)((uint8_t *)(d) + (off)))
+
+/* A vertex shader (XDK/D3D/device.h): RefCount, Flags, ProgramSize, ProgramAndConstantsDwords,
+   Dimensionality, then Slot[16] of { StreamIndex, Offset, SizeAndType, Flags, Source } (16 bytes) */
+#define VSH_FLAGS(v)      (*(const uint32_t *)((const uint8_t *)(v) + 4))
+#define VSH_SLOT(v, i)    ((const uint32_t *)((const uint8_t *)(v) + 20 + (i) * 16))
+#define VSHF_PASSTHROUGH  0x2
+#define VSHF_PROGRAM      0x10
+#define SIZEANDTYPE_DISABLED 2
+/* A stream (SetStreamSource): Stride, Offset, the vertex buffer (a resource: Common, Data, ...) */
+typedef struct { uint32_t stride, offset; const uint32_t *vb; } Stream;
+#define DIRTY_DIRECT_INPUT 0x40000000u
 
 /* A surface (D3DPixelContainer): Common, Data, Lock, Format, Size */
 typedef struct { uint32_t common, data, lock, format, size; } Surface;
@@ -494,6 +522,99 @@ static int build_state(void *dev, NvGlState *st)
     return 1;
 }
 
+/* ---- the vertex side ---- */
+
+enum { RS_FOGTABLEMODE = 83, RS_FOGSTART, RS_FOGEND, RS_FOGDENSITY, RS_RANGEFOGENABLE };
+#define VS_GROUPS 12                 /* the game's constants c[96..191], in groups of 8 */
+
+typedef struct {
+    uint32_t tag, kind;
+    uint8_t  mode;                   /* NV_GL_VS_FF, NV_GL_VS_PROGRAM, or 3: the passthrough program */
+    uint8_t  layout;                 /* 0 not taken, 1 type and size, 2 also stride and offset */
+    uint16_t nins;
+    uint32_t prog_hash, const_hash[VS_GROUPS];
+    uint32_t fmt[16], off[16], has_off;
+    int32_t  fog_enable;
+    uint32_t fog_mode;
+    float    fog_param[2];
+} VSnap;
+
+static uint32_t hash_words(const uint32_t *w, size_t n)
+{
+    uint32_t h = 2166136261u;
+    while (n--) h = (h ^ *w++) * 16777619u;
+    return h;
+}
+
+/* The draw's vertex state from Direct3D: which program (packed as the renderer takes it), the
+   game's constants, the vertex arrays as SetStateVB / SetStateUP lay them out, and the fog the
+   library's LazySetSpecFogCombiner derives from the render states. */
+static void build_vertex(void *dev, uint32_t kind, VSnap *v)
+{
+    static uint32_t pk[NV2A_VSH_SLOTS][4];
+    const uint32_t *rs = D3D__RenderState;
+    const void *vsh = DEV_PTR(dev, DEV_VSHADER);
+    uint32_t flags = vsh ? VSH_FLAGS(vsh) : 0, i;
+
+    v->mode = (flags & VSHF_PROGRAM) ? NV_GL_VS_PROGRAM : (flags & VSHF_PASSTHROUGH) ? 3 : NV_GL_VS_FF;
+    v->nins = 0;
+    v->prog_hash = 0;
+    if (v->mode == NV_GL_VS_PROGRAM) {
+        int n = nv2a_vsh_pack_program((const uint32_t (*)[4])((uint8_t *)dev + DEV_VSSLOTS),
+                                      DEV_U32(dev, DEV_VSSTART), pk);
+        v->nins = (uint16_t)n;
+        v->prog_hash = hash_words(&pk[0][0], (size_t)n * 4);
+        for (i = 0; i < VS_GROUPS; i++)
+            v->const_hash[i] = hash_words((const uint32_t *)((uint8_t *)dev + DEV_VSCONSTS) + (96 + i * 8) * 4, 32);
+    }
+    v->layout = 0;
+    v->has_off = 0;
+    if (vsh && kind >= 1 && kind <= 4 && !(D3D__DirtyFlags & DIRTY_DIRECT_INPUT)) {
+        const uint8_t *map = port_d3d_slot_mapping() + (flags & VSHF_PROGRAM);
+        const Stream *strm = (const Stream *)port_d3d_streams();
+        uint32_t ib = kind == 4 ? DEV_U32(dev, DEV_INDEXBASE) : 0;
+        v->layout = kind >= 3 ? 2 : 1;
+        for (i = 0; i < 16; i++) {
+            const uint32_t *sl = VSH_SLOT(vsh, map[i] & 15);
+            const Stream *st = &strm[sl[0] & 15];
+            uint32_t sat = sl[2];
+            v->fmt[i] = kind >= 3 ? sat + (st->stride << 8) : sat;
+            if (kind >= 3 && sat != SIZEANDTYPE_DISABLED && st->vb) {
+                v->off[i] = gpu_va(st->vb[1] + sl[1] + st->offset + ib * st->stride);
+                v->has_off |= 1u << i;
+            }
+        }
+    }
+    v->fog_enable = rs[RS_FOGENABLE] != 0;
+    v->fog_mode = 0;
+    v->fog_param[0] = v->fog_param[1] = 0.0f;
+    if (v->fog_enable) {
+        uint32_t tm = rs[RS_FOGTABLEMODE];
+        float start = F(rs[RS_FOGSTART]), end = F(rs[RS_FOGEND]), density = F(rs[RS_FOGDENSITY]);
+        float bias, scale;
+        if (tm == 0) {                       /* D3DFOG_NONE: the vertex's own fog */
+            bias = 1.0f;
+            scale = 1.0f;
+            v->fog_mode = 0x2601;
+        } else if (tm == 3) {                /* D3DFOG_LINEAR */
+            float ls = end != start ? 1.0f / (end - start) : 8192.0f;
+            bias = 1.0f + end * ls;
+            scale = -ls;
+            v->fog_mode = 0x2601;
+        } else if (tm == 1) {                /* D3DFOG_EXP */
+            bias = 1.5f;
+            scale = -density * (1.0f / (2.0f * 5.5452f));
+            v->fog_mode = 0x0800;
+        } else {                             /* D3DFOG_EXP2 */
+            bias = 1.5f;
+            scale = -density * (1.0f / (2.0f * 2.354824834249885f));
+            v->fog_mode = 0x0801;
+        }
+        v->fog_param[0] = bias;
+        v->fog_param[1] = scale;
+    }
+}
+
 /* ---- the shadow check ---- */
 
 #define RING 8192
@@ -539,6 +660,7 @@ static unsigned long g_compared, g_untagged, g_lost, g_draws, g_nostate, g_ps_dr
 static unsigned long g_kind[6];
 static unsigned long g_next_report = 2000;
 
+static void vreport(void);
 static void report(const char *why)
 {
     unsigned i, clean = 0;
@@ -564,6 +686,7 @@ static void report(const char *why)
         port_log("  native: %u of %u fields matched every draw, and %u of %u texture stage fields\n", clean,
                  (unsigned)NF, tclean, tseen);
     }
+    vreport();
 }
 
 static void at_exit(void) { if (g_on > 0 && g_draws) report("at exit"); }
@@ -624,6 +747,93 @@ static void observe(const NvGlState *dec, uint32_t tag)
     }
 }
 
+/* the vertex side: one entry per thing compared */
+enum { V_MODE, V_NINS, V_PROG, V_CONST, V_ATTR, V_STRIDE, V_OFFSET, V_FOGON, V_FOGMODE, V_FOGBIAS,
+       V_FOGSCALE, V_N };
+static const char *const g_vname[V_N] = {
+    "mode", "program length", "program", "constants", "attr type/size", "attr stride", "attr offset",
+    "fog enable", "fog mode", "fog bias", "fog scale",
+};
+static unsigned long g_vbad[V_N], g_vseen[V_N], g_vcompared, g_vpass, g_vlost;
+static uint32_t g_vshown[V_N];
+static VSnap *g_vring;
+
+static void vnote(int f, int same, uint32_t tag, uint32_t kind, const char *fmt, ...)
+{
+    g_vseen[f]++;
+    if (same) return;
+    g_vbad[f]++;
+    if (g_vshown[f] < 6) {
+        char buf[200];
+        va_list ap;
+        g_vshown[f]++;
+        va_start(ap, fmt);
+        vsnprintf(buf, sizeof buf, fmt, ap);
+        va_end(ap);
+        port_log("native: draw %u (kind %u): vertex %s: %s\n", tag, kind, g_vname[f], buf);
+    }
+}
+
+static void vreport(void)
+{
+    unsigned i, clean = 0, seen = 0;
+    port_log("  native: vertex side: %lu draws compared, %lu with the passthrough program, %lu tags too old\n",
+             g_vcompared, g_vpass, g_vlost);
+    for (i = 0; i < V_N; i++) {
+        if (!g_vseen[i]) continue;
+        seen++;
+        if (!g_vbad[i]) { clean++; continue; }
+        port_log("  native: vertex %-15s differs in %lu of %lu\n", g_vname[i], g_vbad[i], g_vseen[i]);
+    }
+    port_log("  native: %u of %u vertex fields matched every draw\n", clean, seen);
+}
+
+static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag)
+{
+    const VSnap *v;
+    uint32_t i, k;
+    if (!tag) return;
+    v = &g_vring[tag % RING];
+    if (v->tag != tag) { g_vlost++; return; }
+    k = v->kind;
+    g_vcompared++;
+    if (v->mode == 3) { g_vpass++; return; }
+    vnote(V_MODE, v->mode == vs->mode, tag, k, "native %u decoded %d", v->mode, vs->mode);
+    if (v->mode == NV_GL_VS_PROGRAM && vs->mode == NV_GL_VS_PROGRAM) {
+        uint32_t h = hash_words(vs->prog ? &vs->prog[0][0] : NULL, vs->prog ? (size_t)vs->nins * 4 : 0);
+        vnote(V_NINS, v->nins == vs->nins, tag, k, "native %u decoded %d", v->nins, vs->nins);
+        if (v->nins == vs->nins)
+            vnote(V_PROG, v->prog_hash == h, tag, k, "%u instructions, hash native %08x decoded %08x",
+                  v->nins, v->prog_hash, h);
+        for (i = 0; i < VS_GROUPS; i++) {
+            uint32_t hc = hash_words((const uint32_t *)vs->consts + (96 + i * 8) * 4, 32);
+            vnote(V_CONST, v->const_hash[i] == hc, tag, k, "c[%u..%u]", 96 + i * 8, 103 + i * 8);
+        }
+    }
+    if (v->layout) {
+        for (i = 0; i < 16; i++) {
+            uint32_t t = v->fmt[i] & 15, n = (v->fmt[i] >> 4) & 15, str = (v->fmt[i] >> 8) & 0xFF;
+            vnote(V_ATTR, attr[i][1] == t && attr[i][2] == n, tag, k,
+                  "attr %u: native type %u size %u, decoded type %u size %u", i, t, n, attr[i][1], attr[i][2]);
+            if (v->layout < 2 || !n) continue;
+            vnote(V_STRIDE, attr[i][3] == str, tag, k, "attr %u: native %u decoded %u", i, str, attr[i][3]);
+            if (v->has_off & (1u << i))
+                vnote(V_OFFSET, attr[i][0] == v->off[i], tag, k, "attr %u: native %08x decoded %08x", i,
+                      v->off[i], attr[i][0]);
+        }
+    }
+    vnote(V_FOGON, v->fog_enable == (vs->fog_enable != 0), tag, k, "native %d decoded %d", v->fog_enable,
+          vs->fog_enable);
+    if (v->fog_enable && vs->fog_enable) {
+        uint32_t a, b;
+        vnote(V_FOGMODE, v->fog_mode == vs->fog_mode, tag, k, "native %x decoded %x", v->fog_mode, vs->fog_mode);
+        memcpy(&a, &v->fog_param[0], 4); memcpy(&b, &vs->fog_param[0], 4);
+        vnote(V_FOGBIAS, a == b, tag, k, "native %g decoded %g", v->fog_param[0], vs->fog_param[0]);
+        memcpy(&a, &v->fog_param[1], 4); memcpy(&b, &vs->fog_param[1], 4);
+        vnote(V_FOGSCALE, a == b, tag, k, "native %g decoded %g", v->fog_param[1], vs->fog_param[1]);
+    }
+}
+
 uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)
 {
     Snap *s;
@@ -632,10 +842,12 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)
         g_on = !(e && e[0] == '0');
         if (g_on) {
             g_ring = (Snap *)calloc(RING, sizeof(Snap));
-            if (!g_ring) g_on = 0;
+            g_vring = (VSnap *)calloc(RING, sizeof(VSnap));
+            if (!g_ring || !g_vring) g_on = 0;
         }
         if (g_on) {
             g_nv2a_draw_observer = observe;
+            g_nv2a_vertex_observer = observe_vertex;
             atexit(at_exit);
         }
         port_log("native: Direct3D's state checked against the decoded commands at each draw (%s)\n",
@@ -651,5 +863,8 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)
     s->kind = kind;
     s->ok = build_state(dev, &s->st);
     s->has_ps = DEV_PTR(dev, DEV_PIXELSHADER) != NULL;
+    g_vring[g_seq % RING].tag = g_seq;
+    g_vring[g_seq % RING].kind = kind;
+    build_vertex(dev, kind, &g_vring[g_seq % RING]);
     return 0x7F000000u | g_seq;
 }

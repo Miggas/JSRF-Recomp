@@ -320,13 +320,39 @@ static void dec_src(VshSrc *d, const uint32_t *ins, int which)
     }
 }
 
+/* Decode the program that starts at slot `start` up to its FINAL instruction;
+ * returns the count, 0 when no instruction is marked final. */
+static int decode_from(const uint32_t (*prog)[4], uint32_t start, VshIns *dec)
+{
+    uint32_t s;
+    int n = 0;
+    for (s = start; s < NV2A_VSH_SLOTS; s++) {
+        const uint32_t *ins = prog[s];
+        VshIns *d = &dec[n++];
+        int k;
+        for (k = 0; k < 3; k++)
+            dec_src(&d->src[k], ins, k);
+        d->mac = (uint8_t)field(ins, 1, 21, 4);
+        d->ilu = (uint8_t)field(ins, 1, 25, 3);
+        d->mac_mask = (uint8_t)field(ins, 3, 24, 4);
+        d->ilu_mask = (uint8_t)field(ins, 3, 16, 4);
+        d->tdst = (uint8_t)field(ins, 3, 20, 4);
+        d->omask = (uint8_t)field(ins, 3, 12, 4);
+        d->oaddr = (uint8_t)field(ins, 3, 3, 8);
+        d->out_ilu = (uint8_t)field(ins, 3, 2, 1);
+        d->out_reg = (uint8_t)field(ins, 3, 11, 1);
+        d->final = (uint8_t)field(ins, 3, 0, 1);
+        if (d->final)
+            return n;
+    }
+    return 0;
+}
+
 void nv2a_vsh_prepare(void)
 {
     static int dump = -1;
     static uint32_t dumped[16];
     static int ndumped;
-    uint32_t s;
-    int n = 0;
 
     if (s_dec_valid)
         return;
@@ -349,28 +375,7 @@ void nv2a_vsh_prepare(void)
             dump_program(s_start_slot);
         }
     }
-    s_dec_n = 0;
-    for (s = s_start_slot; s < NV2A_VSH_SLOTS; s++) {
-        const uint32_t *ins = s_program[s];
-        VshIns *d = &s_dec[n++];
-        int k;
-        for (k = 0; k < 3; k++)
-            dec_src(&d->src[k], ins, k);
-        d->mac = (uint8_t)field(ins, 1, 21, 4);
-        d->ilu = (uint8_t)field(ins, 1, 25, 3);
-        d->mac_mask = (uint8_t)field(ins, 3, 24, 4);
-        d->ilu_mask = (uint8_t)field(ins, 3, 16, 4);
-        d->tdst = (uint8_t)field(ins, 3, 20, 4);
-        d->omask = (uint8_t)field(ins, 3, 12, 4);
-        d->oaddr = (uint8_t)field(ins, 3, 3, 8);
-        d->out_ilu = (uint8_t)field(ins, 3, 2, 1);
-        d->out_reg = (uint8_t)field(ins, 3, 11, 1);
-        d->final = (uint8_t)field(ins, 3, 0, 1);
-        if (d->final) {
-            s_dec_n = n;
-            break;
-        }
-    }
+    s_dec_n = decode_from((const uint32_t (*)[4])s_program, s_start_slot, s_dec);
     s_dec_valid = 1;
     s_prog_gen++;
 }
@@ -385,16 +390,11 @@ static uint32_t pack_src(const VshSrc *s)
          | ((uint32_t)(s->rel & 1) << 11) | ((uint32_t)(s->reg & 0xFF) << 12);
 }
 
-int nv2a_vsh_gpu_program(uint32_t out[NV2A_VSH_SLOTS][4], uint32_t *gen)
+static void pack_decoded(const VshIns *dec, int n, uint32_t out[NV2A_VSH_SLOTS][4])
 {
     int k;
-    if (!s_dec_valid)
-        nv2a_vsh_prepare();
-    if (gen) *gen = s_prog_gen;
-    if (!out)
-        return s_dec_n;
-    for (k = 0; k < s_dec_n; k++) {
-        const VshIns *d = &s_dec[k];
+    for (k = 0; k < n; k++) {
+        const VshIns *d = &dec[k];
         out[k][0] = pack_src(&d->src[0]) | ((uint32_t)d->oaddr << 20)
                   | ((uint32_t)(d->out_reg & 1) << 28) | ((uint32_t)(d->out_ilu & 1) << 29);
         out[k][1] = pack_src(&d->src[1]);
@@ -403,7 +403,25 @@ int nv2a_vsh_gpu_program(uint32_t out[NV2A_VSH_SLOTS][4], uint32_t *gen)
                   | ((uint32_t)(d->mac_mask & 15u) << 7) | ((uint32_t)(d->ilu_mask & 15u) << 11)
                   | ((uint32_t)(d->tdst & 15u) << 15) | ((uint32_t)(d->omask & 15u) << 19);
     }
+}
+
+int nv2a_vsh_gpu_program(uint32_t out[NV2A_VSH_SLOTS][4], uint32_t *gen)
+{
+    if (!s_dec_valid)
+        nv2a_vsh_prepare();
+    if (gen) *gen = s_prog_gen;
+    if (out)
+        pack_decoded(s_dec, s_dec_n, out);
     return s_dec_n;
+}
+
+int nv2a_vsh_pack_program(const uint32_t (*prog)[4], uint32_t start,
+                          uint32_t out[NV2A_VSH_SLOTS][4])
+{
+    VshIns dec[NV2A_VSH_SLOTS];
+    int n = decode_from(prog, start, dec);
+    pack_decoded(dec, n, out);
+    return n;
 }
 
 uint32_t nv2a_vsh_input_mask(void)

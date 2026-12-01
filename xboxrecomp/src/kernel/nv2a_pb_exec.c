@@ -145,6 +145,10 @@ void xbox_Nv2aSetSemaphoreVA(uint32_t va)
  * recomp), nothing happens. D3D's own NO_OPERATION arguments are 1-9. */
 uint32_t g_nv2a_draw_tag;
 void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
+/* ...and the vertex side of the same draws (the GPU vertex path only): the
+ * program or fixed-function state, and the 16 attribute arrays as
+ * {offset, type, size, stride}. */
+void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag);
 
 static uint32_t dma_resolve(uint32_t offset)
 {
@@ -4810,6 +4814,8 @@ static void gl_draw_batch(void)
     if (s_raw_active) {
         NvGlVsState vs;
         build_vs_state(&vs, s_vx.kind);
+        if (g_nv2a_vertex_observer)
+            g_nv2a_vertex_observer(&vs, (const uint32_t (*)[4])s_gpu.attr, g_nv2a_draw_tag);
         st.zdirect_off = 0;                    /* the shader decides per vertex */
         if (!zdirect_wanted(s_vx.kind, &st))
             st.zdirect_off = 1;

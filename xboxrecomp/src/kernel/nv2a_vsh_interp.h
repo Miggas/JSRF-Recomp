@@ -72,6 +72,11 @@ void nv2a_vsh_set_instruction(uint32_t slot, const uint32_t words[4]);
  * instruction (layout in nv2a_render.c's VS), its generation, the inputs it
  * reads, and the constant array with a generation that moves on any change. */
 int nv2a_vsh_gpu_program(uint32_t out[NV2A_VSH_SLOTS][4], uint32_t *gen);
+/* The same packing for any program image: the program at slot `start` of
+ * prog[NV2A_VSH_SLOTS][4], to its FINAL instruction; returns the count (0:
+ * none marked final). Pure: the executor's own program is not touched. */
+int nv2a_vsh_pack_program(const uint32_t (*prog)[4], uint32_t start,
+                          uint32_t out[NV2A_VSH_SLOTS][4]);
 uint32_t nv2a_vsh_input_mask(void);
 const float *nv2a_vsh_constants(uint32_t *gen);
 int nv2a_vsh_constants_changed(uint32_t since, uint32_t *lo, uint32_t *hi);
