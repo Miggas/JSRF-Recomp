@@ -559,6 +559,7 @@ typedef struct {
     uint32_t vdata_hash, vdata_attr;  /* the first array's vertices as they were at the call */
     uint8_t  has_vdata;
     uint8_t  taken;                  /* the native path holds the vertices (port_native_draw_vertices) */
+    uint32_t cpos;                   /* the constant log's end at the call */
     uint32_t idx_pos;                /* where its indices are in g_idx (indexed draws) */
     uint8_t  has_idx;
     float    rsv[16];
@@ -668,6 +669,84 @@ static void build_vertex(void *dev, uint32_t kind, VSnap *v)
         }
         v->fog_param[0] = bias;
         v->fog_param[1] = scale;
+    }
+}
+
+static void native_init(void);
+static int g_on;
+
+/* ---- the constants, in the order they are set ----
+
+   The library's SetVertexShaderConstant and ShadowVertexShaderState hand each write here
+   (vshader.cpp), and the reserved constants it sets itself (port_d3d_reserved) are added when they
+   change, at the draws: a log of writes the executor's thread applies, up to each draw's place in
+   it, to an image of its own, with a generation per register as the executor keeps (the
+   renderer sends a program only the registers changed since it last ran). Compared with the
+   executor's constant memory at each program draw. */
+#define CLOG (1u << 20)              /* dwords: 4 MB */
+static uint32_t *g_clog;
+static volatile uint32_t g_cput;     /* dwords written, all told */
+static uint32_t g_cget;              /* ...applied (the executor's thread) */
+static float g_cimg[192][4];
+static uint32_t g_cimg_gen[192], g_cimg_now;
+static int g_cimg_bad;               /* the log was overrun: the image is not to be trusted */
+static float g_rsv_last[16];
+static uint32_t g_rsv_last_set;
+
+static void clog_put(uint32_t first, const void *data, uint32_t n)
+{
+    uint32_t p, i;
+    const uint32_t *w = (const uint32_t *)data;
+    if (!g_clog || !n || first >= 192 * 4) return;
+    if (first + n > 192 * 4) n = 192 * 4 - first;
+    p = g_cput;
+    g_clog[p & (CLOG - 1)] = first | (n << 16);
+    for (i = 0; i < n; i++)
+        g_clog[(p + 1 + i) & (CLOG - 1)] = w[i];
+    g_cput = p + 1 + n;
+}
+
+void __cdecl port_native_constants(uint32_t first, const void *data, uint32_t dwords)
+{
+    if (g_on < 0)
+        native_init();
+    if (g_on > 0)
+        clog_put(first, data, dwords);
+}
+
+/* The executor's thread: the writes up to `upto` into the image. */
+static void clog_apply(uint32_t upto)
+{
+    while (g_cget != upto && !g_cimg_bad) {
+        uint32_t h, first, n, i;
+        if (g_cput - g_cget > CLOG) { g_cimg_bad = 1; port_log("native: the constant log was overrun\n"); break; }
+        h = g_clog[g_cget & (CLOG - 1)];
+        first = h & 0xFFFF; n = h >> 16;
+        g_cimg_now++;
+        for (i = 0; i < n; i++) {
+            uint32_t d = first + i;
+            ((uint32_t *)g_cimg)[d] = g_clog[(g_cget + 1 + i) & (CLOG - 1)];
+            g_cimg_gen[d >> 2] = g_cimg_now;
+        }
+        g_cget += 1 + n;
+    }
+}
+
+/* At a draw (the game's thread): the reserved constants, logged when they change. */
+static void clog_reserved(const VSnap *v)
+{
+    if ((v->rsv_set & 1) && (!(g_rsv_last_set & 1) || memcmp(g_rsv_last, v->rsv, 32))) {
+        clog_put(58 * 4, v->rsv, 8);
+        memcpy(g_rsv_last, v->rsv, 32);
+        g_rsv_last_set |= 1;
+    } else if ((v->rsv_set & 2) && memcmp(g_rsv_last + 4, v->rsv + 4, 16)) {
+        clog_put(59 * 4, v->rsv + 4, 4);
+        memcpy(g_rsv_last + 4, v->rsv + 4, 16);
+    }
+    if ((v->rsv_set & 4) && (!(g_rsv_last_set & 4) || memcmp(g_rsv_last + 8, v->rsv + 8, 32))) {
+        clog_put(0, v->rsv + 8, 8);
+        memcpy(g_rsv_last + 8, v->rsv + 8, 32);
+        g_rsv_last_set |= 4;
     }
 }
 
@@ -812,13 +891,13 @@ static void observe(const NvGlState *dec, uint32_t tag)
 /* the vertex side: one entry per thing compared */
 enum { V_MODE, V_NINS, V_PROG, V_CONST, V_ATTR, V_STRIDE, V_OFFSET, V_FOGON, V_FOGMODE, V_FOGBIAS,
        V_FOGSCALE, V_SKIN, V_MV, V_COMPOSITE, V_INVMV, V_TEXMATON, V_TEXMAT, V_TEXGEN, V_TEXPLANE,
-       V_LIGHTING, V_LIGHTSETUP, V_AMBIENT, V_LIGHTCOLOUR, V_LIGHTPLACE, V_VIEWPORT, V_PASSCONST, V_PRIM, V_COUNT, V_INDICES, V_VDATA, V_N };
+       V_LIGHTING, V_LIGHTSETUP, V_AMBIENT, V_LIGHTCOLOUR, V_LIGHTPLACE, V_VIEWPORT, V_PASSCONST, V_PRIM, V_COUNT, V_INDICES, V_VDATA, V_CIMAGE, V_N };
 static const char *const g_vname[V_N] = {
     "mode", "program length", "program", "constants", "attr type/size", "attr stride", "attr offset",
     "fog enable", "fog mode", "fog bias", "fog scale",
     "skin mode", "model-view", "composite", "inverse mv", "texmat on", "texmat", "texgen", "texgen plane",
     "lighting", "light setup", "ambient", "light colour", "light place", "viewport c58/59",
-    "passthrough c0/1", "primitive", "index count", "indices", "vertex data",
+    "passthrough c0/1", "primitive", "index count", "indices", "vertex data", "constant image",
 };
 static unsigned long g_vff, g_vff_direct;
 static unsigned long g_used, g_used_vs, g_not_used;   /* stage 2 (below) */
@@ -963,6 +1042,18 @@ static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uin
     }
     if (v->mode == 3) { g_vpass++; return; }
     vnote(V_MODE, v->mode == vs->mode, tag, k, "native %u decoded %d", v->mode, vs->mode);
+    clog_apply(v->cpos);
+    if (v->mode == NV_GL_VS_PROGRAM && vs->mode == NV_GL_VS_PROGRAM && vs->consts && !g_cimg_bad) {
+        const uint32_t *a = (const uint32_t *)g_cimg, *b = (const uint32_t *)vs->consts;
+        for (i = 0; i < 192 * 4 && a[i] == b[i]; i++) ;
+        if (i == 192 * 4) vnote(V_CIMAGE, 1, tag, k, "");
+        else {
+            float fa, fb;
+            memcpy(&fa, &a[i], 4); memcpy(&fb, &b[i], 4);
+            vnote(V_CIMAGE, 0, tag, k, "c[%u].%c: native %08x (%g) decoded %08x (%g)", i / 4, "xyzw"[i & 3], a[i],
+                  fa, b[i], fb);
+        }
+    }
     if (v->mode == NV_GL_VS_PROGRAM && vs->mode == NV_GL_VS_PROGRAM) {
         uint32_t h = hash_words(vs->prog ? &vs->prog[0][0] : NULL, vs->prog ? (size_t)vs->nins * 4 : 0);
         vnote(V_NINS, v->nins == vs->nins, tag, k, "native %u decoded %d", v->nins, vs->nins);
@@ -1230,6 +1321,7 @@ static void native_init(void)
         g_vring = (VSnap *)calloc(RING, sizeof(VSnap));
         g_progs = (Prog *)calloc(PROGS, sizeof(Prog));
         g_cring = (CSnap *)calloc(CRING, sizeof(CSnap));
+        g_clog = (uint32_t *)malloc(CLOG * sizeof(uint32_t));
         if (!g_ring || !g_vring || !g_progs || !g_cring) g_on = 0;
     }
     if (g_on) {
@@ -1417,6 +1509,8 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
     g_vring[g_seq % RING].kind = kind;
     v = &g_vring[g_seq % RING];
     build_vertex(dev, kind, v);
+    clog_reserved(v);
+    v->cpos = g_cput;
     /* the vertices as the executor numbers them: a vertex buffer draw's run from StartVertex, an
        indexed draw's 16-bit indices (the base goes into the arrays' addresses) */
     v->prim = prim;
