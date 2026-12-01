@@ -1045,13 +1045,21 @@ static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uin
     clog_apply(v->cpos);
     if (v->mode == NV_GL_VS_PROGRAM && vs->mode == NV_GL_VS_PROGRAM && vs->consts && !g_cimg_bad) {
         const uint32_t *a = (const uint32_t *)g_cimg, *b = (const uint32_t *)vs->consts;
-        for (i = 0; i < 192 * 4 && a[i] == b[i]; i++) ;
-        if (i == 192 * 4) vnote(V_CIMAGE, 1, tag, k, "");
+        char list[120];
+        unsigned nl = 0, nreg = 0, first = 0xFFFF;
+        list[0] = 0;
+        for (i = 0; i < 192; i++)
+            if (memcmp(a + i * 4, b + i * 4, 16)) {
+                if (first == 0xFFFF) first = i;
+                nreg++;
+                if (nl < sizeof list - 8) nl += (unsigned)snprintf(list + nl, sizeof list - nl, " %u", i);
+            }
+        if (!nreg) vnote(V_CIMAGE, 1, tag, k, "");
         else {
-            float fa, fb;
-            memcpy(&fa, &a[i], 4); memcpy(&fb, &b[i], 4);
-            vnote(V_CIMAGE, 0, tag, k, "c[%u].%c: native %08x (%g) decoded %08x (%g)", i / 4, "xyzw"[i & 3], a[i],
-                  fa, b[i], fb);
+            float fa[4], fb[4];
+            memcpy(fa, a + first * 4, 16); memcpy(fb, b + first * 4, 16);
+            vnote(V_CIMAGE, 0, tag, k, "%u registers differ:%s; c[%u] native (%g %g %g %g) decoded (%g %g %g %g)",
+                  nreg, list, first, fa[0], fa[1], fa[2], fa[3], fb[0], fb[1], fb[2], fb[3]);
         }
     }
     if (v->mode == NV_GL_VS_PROGRAM && vs->mode == NV_GL_VS_PROGRAM) {

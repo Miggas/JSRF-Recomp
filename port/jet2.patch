@@ -1511,7 +1511,7 @@ index a5ac42f..247b42e 100644
 @@ -25,0 +29 @@ enum _D3DCUBEMAP_FACES;
 +#endif
 diff --git a/src/XDK/D3D/vshader.cpp b/src/XDK/D3D/vshader.cpp
-index 36a31fb..bc38eac 100644
+index 36a31fb..45f40ad 100644
 --- a/src/XDK/D3D/vshader.cpp
 +++ b/src/XDK/D3D/vshader.cpp
 @@ -312,0 +313,4 @@ extern "C" void * __stdcall GlobalAlloc(UINT, SIZE_T);
@@ -1524,7 +1524,11 @@ index 36a31fb..bc38eac 100644
 +            port_native_constants((DWORD)(pConstants - &pDevice->m_VertexShaderConstants[0][0]),
 +                                  pProgramAndConstants, count);
 +#endif
-@@ -1116,0 +1125,3 @@ void WINAPI D3DDevice_SetVertexShaderConstant(
+@@ -869,0 +878,3 @@ void WINAPI D3DDevice_SetShaderConstantMode(
++#ifdef JSRF_PORT
++        port_native_constants(60 * 4, g_FixedFunctionPipelineConstants, 12);
++#endif
+@@ -1116,0 +1128,3 @@ void WINAPI D3DDevice_SetVertexShaderConstant(
 +#ifdef JSRF_PORT
 +    port_native_constants(Register * 4, pConstantData, totalCount);
 +#endif
