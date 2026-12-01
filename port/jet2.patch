@@ -1427,10 +1427,32 @@ index ff33b46..698199a 100644
 @@ -37,0 +41 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
 +#endif
 diff --git a/src/XDK/D3D/state.cpp b/src/XDK/D3D/state.cpp
-index f450684..17a276c 100644
+index f450684..86a8145 100644
 --- a/src/XDK/D3D/state.cpp
 +++ b/src/XDK/D3D/state.cpp
-@@ -1460,0 +1461,59 @@ BYTE g_SlotMapping[] =
+@@ -1025,0 +1026,5 @@ DWORD * D3DFASTCALL CommonSetTextureBumpEnv(
++#ifdef JSRF_PORT
++// port: the viewport's offset and scale are vertex constants c[59] and c[58] on the GPU; the
++// native path keeps them in its constant log as they are sent (port/host/d3d_native.c)
++extern "C" void __cdecl port_native_constants(DWORD firstDword, const void *pData, DWORD dwords);
++#endif
+@@ -1082,0 +1088,8 @@ DWORD * D3DFASTCALL CommonSetViewport(
++#ifdef JSRF_PORT
++            {
++                float off[4] = { fm41 + xViewport, fm42 + yViewport, fm43, 0.0f };
++                float scl[4] = { fm11, fm22, fm33, 0.0f };
++                port_native_constants(59 * 4, off, 4);
++                port_native_constants(58 * 4, scl, 4);
++            }
++#endif
+@@ -1101,0 +1115,6 @@ DWORD * D3DFASTCALL CommonSetViewport(
++#ifdef JSRF_PORT
++        {
++            float off[4] = { xViewport, yViewport, 0.0f, 0.0f };
++            port_native_constants(59 * 4, off, 4);
++        }
++#endif
+@@ -1460,0 +1480,59 @@ BYTE g_SlotMapping[] =
 +
 +#ifdef JSRF_PORT
 +// port: the reserved vertex constants as CommonSetViewport and CommonSetPassthroughProgram set them
@@ -1511,7 +1533,7 @@ index a5ac42f..247b42e 100644
 @@ -25,0 +29 @@ enum _D3DCUBEMAP_FACES;
 +#endif
 diff --git a/src/XDK/D3D/vshader.cpp b/src/XDK/D3D/vshader.cpp
-index 36a31fb..45f40ad 100644
+index 36a31fb..6184bc6 100644
 --- a/src/XDK/D3D/vshader.cpp
 +++ b/src/XDK/D3D/vshader.cpp
 @@ -312,0 +313,4 @@ extern "C" void * __stdcall GlobalAlloc(UINT, SIZE_T);
@@ -1528,7 +1550,11 @@ index 36a31fb..45f40ad 100644
 +#ifdef JSRF_PORT
 +        port_native_constants(60 * 4, g_FixedFunctionPipelineConstants, 12);
 +#endif
-@@ -1116,0 +1128,3 @@ void WINAPI D3DDevice_SetVertexShaderConstant(
+@@ -986,0 +998,3 @@ void D3DFASTCALL CommonSetPassthroughProgram(
++#ifdef JSRF_PORT
++        port_native_constants(0, pConstant, 8);
++#endif
+@@ -1116,0 +1131,3 @@ void WINAPI D3DDevice_SetVertexShaderConstant(
 +#ifdef JSRF_PORT
 +    port_native_constants(Register * 4, pConstantData, totalCount);
 +#endif

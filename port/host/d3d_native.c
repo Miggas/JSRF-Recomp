@@ -679,12 +679,15 @@ static int g_on;
 
 /* ---- the constants, in the order they are set ----
 
-   The library's SetVertexShaderConstant and ShadowVertexShaderState hand each write here
-   (vshader.cpp), and the reserved constants it sets itself (port_d3d_reserved) are added when they
-   change, at the draws: a log of writes the executor's thread applies, up to each draw's place in
-   it, to an image of its own, with a generation per register as the executor keeps (the
-   renderer sends a program only the registers changed since it last ran). Compared with the
-   executor's constant memory at each program draw. */
+   The library hands each constant write here as it sends it: SetVertexShaderConstant and
+   ShadowVertexShaderState, the fixed-function table SetShaderConstantMode loads, the passthrough
+   program's c[0] and c[1], and the viewport's c[58] and c[59] from CommonSetViewport (vshader.cpp,
+   state.cpp). p63-p65 added the reserved ones at the draws instead, worked out from the state
+   then, and the image kept a stale c[58] at fixed-function draws, whose state sets only c[59].
+   The executor's thread applies the log, up to each draw's place in it, to an image of its own
+   with a generation per register as the executor keeps (the renderer sends a program only the
+   registers changed since it last ran). Compared with the executor's constant memory at each
+   draw. */
 #define CLOG (1u << 20)              /* dwords: 4 MB */
 static uint32_t *g_clog;
 static volatile uint32_t g_cput;     /* dwords written, all told */
@@ -763,19 +766,6 @@ static int native_const_changed(uint32_t since, uint32_t *lo, uint32_t *hi)
     return h > l;
 }
 
-/* At a draw (the game's thread): the reserved constants, logged when they differ from what the log
-   last gave those registers. The library sends them again whenever its viewport or shader state
-   is dirty, so a constant write between (a shader's own c[58], say) does not stay: p63 kept it,
-   having logged the reserved ones only when they themselves changed. */
-static void clog_reserved(const VSnap *v)
-{
-    if ((v->rsv_set & 1) && memcmp(g_clast + 58 * 4, v->rsv, 32))
-        clog_put(58 * 4, v->rsv, 8);
-    else if ((v->rsv_set & 2) && memcmp(g_clast + 59 * 4, v->rsv + 4, 16))
-        clog_put(59 * 4, v->rsv + 4, 4);
-    if ((v->rsv_set & 4) && memcmp(g_clast, v->rsv + 8, 32))
-        clog_put(0, v->rsv + 8, 8);
-}
 
 /* ---- the shadow check ---- */
 
@@ -1563,7 +1553,6 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
     g_vring[g_seq % RING].kind = kind;
     v = &g_vring[g_seq % RING];
     build_vertex(dev, kind, v);
-    clog_reserved(v);
     v->cpos = g_cput;
     v->c58_src = g_c58_src; v->c58_at = g_c58_at;
     memcpy(v->c58_last, g_clast + 58 * 4, 16);
