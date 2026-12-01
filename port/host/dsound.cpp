@@ -478,7 +478,6 @@ HRESULT WINAPI IDirectSoundBuffer_Unlock(LPDIRECTSOUNDBUFFER b, LPVOID p1, DWORD
 	{
 		int k = StreamSlot(pb);
 		if (k >= 0) {
-			Trace(pb, "write", p1 ? (unsigned long)((BYTE *)p1 - pb->data) : 0, n1 + n2);
 			InterlockedIncrement(&g_streamWrites[k]);
 			if (p1) NotePeak(k, p1, n1);
 			if (p2) NotePeak(k, p2, n2);
