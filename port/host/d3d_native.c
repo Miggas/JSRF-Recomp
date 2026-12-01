@@ -560,6 +560,8 @@ typedef struct {
     uint8_t  has_vdata;
     uint8_t  taken;                  /* the native path holds the vertices (port_native_draw_vertices) */
     uint32_t cpos;                   /* the constant log's end at the call */
+    uint32_t c58_src, c58_at;        /* diagnosis: c[58]'s last writer into the log, and where */
+    float    c58_last[4];
     uint32_t idx_pos;                /* where its indices are in g_idx (indexed draws) */
     uint8_t  has_idx;
     float    rsv[16];
@@ -692,13 +694,28 @@ static uint32_t g_cimg_gen[192], g_cimg_now = 0x80000000u;   /* far from the exe
                                                                  a program moving between the two gets all of them */
 static int g_cimg_bad;               /* the log was overrun: the image is not to be trusted */
 static uint32_t g_clast[192 * 4];   /* the game's thread: what the log last gave each register */
+/* diagnosis (p65): who last wrote c[58] into the log, and constant writes from other threads */
+static uint32_t g_c58_src, g_c58_at, g_cthread, g_cother;
+static unsigned long g_cother_n;
 
-static void clog_put(uint32_t first, const void *data, uint32_t n)
+static void clog_put_src(uint32_t first, const void *data, uint32_t n, uint32_t src);
+#define clog_put(f, d, n) clog_put_src(f, d, n, 3)
+static void clog_put_src(uint32_t first, const void *data, uint32_t n, uint32_t src)
 {
-    uint32_t p, i;
+    uint32_t p, i, t = (uint32_t)GetCurrentThreadId();
     const uint32_t *w = (const uint32_t *)data;
     if (!g_clog || !n || first >= 192 * 4) return;
     if (first + n > 192 * 4) n = 192 * 4 - first;
+    if (!g_cthread) g_cthread = t;
+    else if (t != g_cthread) {
+        g_cother_n++;
+        if (g_cother != t) {
+            g_cother = t;
+            port_log("native: constants written from thread %u as well as %u (source %u, c[%u..])\n", t,
+                     g_cthread, src, first / 4);
+        }
+    }
+    if (first <= 58 * 4 + 3 && first + n > 58 * 4) { g_c58_src = src; g_c58_at = g_cput; }
     memcpy(g_clast + first, w, n * 4);
     p = g_cput;
     g_clog[p & (CLOG - 1)] = first | (n << 16);
@@ -712,7 +729,7 @@ void __cdecl port_native_constants(uint32_t first, const void *data, uint32_t dw
     if (g_on < 0)
         native_init();
     if (g_on > 0)
-        clog_put(first, data, dwords);
+        clog_put_src(first, data, dwords, first == 60 * 4 && dwords == 12 ? 4 : 1);
 }
 
 /* The executor's thread: the writes up to `upto` into the image. */
@@ -945,6 +962,8 @@ static void vreport(void)
         port_log("  native: vertex %-15s differs in %lu of %lu\n", g_vname[i], g_vbad[i], g_vseen[i]);
     }
     port_log("  native: %u of %u vertex fields matched every draw\n", clean, seen);
+    if (g_cother_n)
+        port_log("  native: %lu constant writes from a second thread\n", g_cother_n);
     port_log("  native: %lu draws drawn with Direct3D's state (%lu with its vertex state too, %lu with its"
              " constants), %lu with the decoded state\n", g_used, g_used_vs, g_cused_draws, g_not_used);
 }
@@ -1070,8 +1089,10 @@ static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uin
         else {
             float fa[4], fb[4];
             memcpy(fa, a + first * 4, 16); memcpy(fb, b + first * 4, 16);
-            vnote(V_CIMAGE, 0, tag, k, "%u registers differ:%s; c[%u] native (%g %g %g %g) decoded (%g %g %g %g)",
-                  nreg, list, first, fa[0], fa[1], fa[2], fa[3], fb[0], fb[1], fb[2], fb[3]);
+            vnote(V_CIMAGE, 0, tag, k, "%u registers differ:%s; c[%u] native (%g %g %g %g) decoded (%g %g %g %g);"
+                  " reserved set %u (%g %g), c[58] last logged (%g %g) by source %u at %u, this draw at %u",
+                  nreg, list, first, fa[0], fa[1], fa[2], fa[3], fb[0], fb[1], fb[2], fb[3], v->rsv_set, v->rsv[0],
+                  v->rsv[1], v->c58_last[0], v->c58_last[1], v->c58_src, v->c58_at, v->cpos);
         }
     }
     if (v->mode == NV_GL_VS_PROGRAM && vs->mode == NV_GL_VS_PROGRAM) {
@@ -1544,6 +1565,8 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
     build_vertex(dev, kind, v);
     clog_reserved(v);
     v->cpos = g_cput;
+    v->c58_src = g_c58_src; v->c58_at = g_c58_at;
+    memcpy(v->c58_last, g_clast + 58 * 4, 16);
     /* the vertices as the executor numbers them: a vertex buffer draw's run from StartVertex, an
        indexed draw's 16-bit indices (the base goes into the arrays' addresses) */
     v->prim = prim;
