@@ -68,10 +68,10 @@ index 8a1b36c..996ba1e 100644
 +	}
 +#endif
 diff --git a/src/CRI/adx_tsvr.c b/src/CRI/adx_tsvr.c
-index 2b44fc8..0f31d24 100644
+index 2b44fc8..f0a47b3 100644
 --- a/src/CRI/adx_tsvr.c
 +++ b/src/CRI/adx_tsvr.c
-@@ -358,0 +359,17 @@ extern Sint32 ADXT_GetNumChan(ADXT adxt);
+@@ -358,0 +359,31 @@ extern Sint32 ADXT_GetNumChan(ADXT adxt);
 +#ifdef JSRF_PORT
 +/* port: diagnostic, why the error check stops or replays a player */
 +static void port_adxt_errchk(ADXT adxt, const char *why)
@@ -89,12 +89,52 @@ index 2b44fc8..0f31d24 100644
 +#else
 +#define PORT_WHY(w)
 +#endif
-@@ -372,0 +390 @@ void ADXT_ExecErrChk(ADXT adxt)
++#ifdef JSRF_PORT
++/* port: an error that the player recovers from (autorcvr 1 or 2) is set and cleared again within
++   this check. On the Xbox nothing else ran in between (one processor, and the server's thread above
++   the game's), so the game never saw it; here the game's thread runs alongside, and its
++   CTrtADXStreamManagerXbox::Exec0Default could read the -1 before it was cleared and show the
++   damaged disc screen. The error is kept in a local until it is known to stay. */
++#define PORT_SET_ERCODE(e) (port_err = (e), adxt->autorcvr == 0 ? (void)(adxt->ercode = (e)) : (void)0)
++#define PORT_ERCODE (port_err ? port_err : adxt->ercode)
++#define PORT_CLEAR_ERCODE (port_err = 0)
++#else
++#define PORT_CLEAR_ERCODE ((void)0)
++#define PORT_SET_ERCODE(e) (adxt->ercode = (e))
++#define PORT_ERCODE (adxt->ercode)
++#endif
+@@ -360,0 +392,3 @@ void ADXT_ExecErrChk(ADXT adxt)
++#ifdef JSRF_PORT
++	Sint32 port_err = 0;
++#endif
+@@ -367 +401 @@ void ADXT_ExecErrChk(ADXT adxt)
+-				adxt->ercode = -2;
++				PORT_SET_ERCODE(-2);
+@@ -372 +406,2 @@ void ADXT_ExecErrChk(ADXT adxt)
+-		if (adxt->ercode != 0) {
++		if (PORT_ERCODE != 0) {
 +			PORT_WHY("decoder stuck");
-@@ -396,0 +415 @@ void ADXT_ExecErrChk(ADXT adxt)
+@@ -376 +411 @@ void ADXT_ExecErrChk(ADXT adxt)
+-				adxt->ercode = 0;
++				adxt->ercode = 0; PORT_CLEAR_ERCODE;
+@@ -391 +426 @@ void ADXT_ExecErrChk(ADXT adxt)
+-				adxt->ercode = -1;
++				PORT_SET_ERCODE(-1);
+@@ -394 +429 @@ void ADXT_ExecErrChk(ADXT adxt)
+-				adxt->ercode = -1;
++				PORT_SET_ERCODE(-1);
+@@ -396 +431,2 @@ void ADXT_ExecErrChk(ADXT adxt)
+-		if (adxt->ercode != 0) {
++		if (PORT_ERCODE != 0) {
 +			PORT_WHY("input short");
-@@ -410,0 +430 @@ clear:
+@@ -402 +438 @@ void ADXT_ExecErrChk(ADXT adxt)
+-				adxt->ercode = 0;
++				adxt->ercode = 0; PORT_CLEAR_ERCODE;
+@@ -410,0 +447 @@ clear:
 +		PORT_WHY("file error");
+@@ -416 +453 @@ clear:
+-			adxt->ercode = 0;
++			adxt->ercode = 0; PORT_CLEAR_ERCODE;
 diff --git a/src/CRI/cri_cvfs.c b/src/CRI/cri_cvfs.c
 index 5c7e2e5..7934784 100644
 --- a/src/CRI/cri_cvfs.c
