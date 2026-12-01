@@ -224,6 +224,21 @@ Changes inside `port/jet2/` (all marked `// port:`):
     all off.
   - Still the executor's: vertex data and constants (streamed to the GPU), fences, the flip's
     pacing, and its own picture adjustments (widescreen, HUD, sun, see-through).
+- (2026-12-01) p56–p66: flips show Swap's frame (p56). The reserved vertex constants checked
+  (p57). Primitive, count, indices and vertex data checked (p59: the data never changed between
+  the call and the executor's draw). p60: DrawVertices/DrawIndexedVertices leave their indices
+  with the native path (a ring of its own) and push one NO_OPERATION (0x7C) in place of
+  BEGIN_END and the indices. p61–p66: the vertex constants kept natively as a log of the
+  library's writes (SetVertexShaderConstant, ShadowVertexShaderState, the fixed-function table,
+  CommonSetViewport's c[58]/c[59], the passthrough c[0]/c[1]), applied in order to an image with
+  a generation per register (`NvGlVsState.const_changed`); draws use it (p63). Every compared
+  field matches over 200,000 draws.
+- (2026-12-01) p58: CRI's error check set and cleared a recovered stream's error with the game's
+  thread free to read it in between (damaged disc screen); kept local now. The port builds the
+  renderer with `RECOMP_NO_SUN`: the game's own sun, no redesign, no lens flare of ours.
+- What still goes through the push buffer and the executor: the order of everything (tags), the
+  vertex arrays' setup (equal to Direct3D's), the library's own draws (the swap's copy, Begin/End
+  and UP draws), fences, and the executor's picture adjustments (widescreen, HUD, see-through).
 - (2026-12-01) p54: a cubic curve's point at t = 0 is the curve descriptor read as floats
   (matching code). On the Xbox that is the origin; in a 32-bit Windows process an address above
   1 GB is not, and in some runs the can thrown to the counter showed for a frame by the trick
@@ -231,9 +246,11 @@ Changes inside `port/jet2/` (all marked `// port:`):
 
 ## Next
 
-1. Stage 3 proper: Direct3D (Xbox) on the renderer's backends, no push buffers. Left after the
-   flips: vertex data and constants from the device and streams, fences and the GPU's progress
-   without the push buffer, then draws made at the call (ordering with the GL thread).
+1. Stage 3 proper, no push buffers: (a) a native draw path (map_native from Direct3D's vertex
+   layout, draw_raw with Direct3D's state) run at the 0x7C tag in place of the executor's; (b)
+   the executor's adjustments moved to it; (c) Begin/End, UP draws and the swap's copy native;
+   (d) a command queue of the port's own to the renderer's thread, fences from it, and the
+   push buffer no longer written.
 2. Longer play-testing for game-side bugs (freezes, crashes, saves).
 3. Linux (i386) and the Steam Deck; then the launcher building and running the port.
 4. Stage 2 leftovers: the `X*` section/launch functions still stubbed.
