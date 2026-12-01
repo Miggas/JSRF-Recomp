@@ -84,6 +84,57 @@ static LONG WINAPI OnFault(EXCEPTION_POINTERS *e) {
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// Data watchpoints (debug registers) on the main thread: each write to a watched dword is logged
+// with the writing instruction's address (the first 16), for memory that something overwrites
+static void *g_watch[4];
+static int g_watchCount;
+static LONG WINAPI OnWatch(EXCEPTION_POINTERS *e) {
+	static volatile LONG logged;
+	if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
+	DWORD dr6 = e->ContextRecord->Dr6;
+	if (!(dr6 & 0xF)) return EXCEPTION_CONTINUE_SEARCH;
+	for (int i = 0; i < 4; i++)
+		if ((dr6 & (1u << i)) && InterlockedIncrement(&logged) <= 16) {
+			DWORD base = (DWORD)GetModuleHandleA(NULL);
+			port_log("watch: %p now %08lx, written by exe+%08lx (ebp chain exe+%08lx)\n", g_watch[i],
+			         *(unsigned long *)g_watch[i], (unsigned long)(e->ContextRecord->Eip - base),
+			         (unsigned long)(((DWORD *)e->ContextRecord->Ebp)[1] - base));
+		}
+	e->ContextRecord->Dr6 = 0;
+	return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static DWORD WINAPI SetWatches(void *) {
+	CONTEXT c;
+	SuspendThread(g_mainThread);
+	memset(&c, 0, sizeof c);
+	c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+	GetThreadContext(g_mainThread, &c);
+	DWORD dr7 = 0;
+	for (int i = 0; i < g_watchCount; i++) {
+		(&c.Dr0)[i] = (DWORD)g_watch[i];
+		dr7 |= 1u << (2 * i);                 // local enable
+		dr7 |= (1u | 3u << 2) << (16 + 4 * i); // write, 4 bytes
+	}
+	c.Dr7 = dr7;
+	SetThreadContext(g_mainThread, &c);
+	ResumeThread(g_mainThread);
+	return 0;
+}
+
+// Watches up to four dwords for writes from the main thread (call from the main thread)
+extern "C" void host_watch(void *a, void *b, void *c, void *d) {
+	void *all[4] = { a, b, c, d };
+	static int handler;
+	if (!handler++) AddVectoredExceptionHandler(1, OnWatch);
+	g_watchCount = 0;
+	for (int i = 0; i < 4; i++) if (all[i]) g_watch[g_watchCount++] = all[i];
+	HANDLE t = CreateThread(NULL, 0, SetWatches, NULL, 0, NULL);
+	WaitForSingleObject(t, INFINITE);
+	CloseHandle(t);
+	port_log("watch: %d dwords watched for writes\n", g_watchCount);
+}
+
 static void AtExit(void) { port_log("the process is exiting\n"); }
 
 extern "C" void host_crash_init(void) {
