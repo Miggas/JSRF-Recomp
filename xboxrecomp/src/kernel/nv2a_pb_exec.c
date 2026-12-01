@@ -165,6 +165,11 @@ int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
  * (the last one drawn into) with the one Swap named, and may replace it. */
 uint32_t g_nv2a_flip_tag;
 void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
+/* ...and a draw's vertices: D3D's DrawVertices and DrawIndexedVertices may
+ * leave their indices with the native path and push one NO_OPERATION (0x7C)
+ * in place of BEGIN_END and the indices; this gives the primitive and the
+ * indices back (at most max) for the draw with that tag, 1 when it has them. */
+int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
 
 static uint32_t dma_resolve(uint32_t offset)
 {
@@ -7237,6 +7242,21 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
         }
         if ((param & 0xFF000000u) == 0x7E000000u) {   /* a clear tag */
             g_nv2a_clear_tag = param & 0x00FFFFFFu;
+            return;
+        }
+        if ((param & 0xFF000000u) == 0x7C000000u) {   /* a draw whose vertices the native path holds */
+            uint32_t tag = param & 0x00FFFFFFu, prim = 0, n = 0;
+            if (g_nv2a_native_vertices
+                    && g_nv2a_native_vertices(tag, &prim, s_gpu.idx, s_max_indices(), &n) && n) {
+                s_gpu.prim = prim;
+                s_gpu.idx_count = n;
+                s_gpu.inline_count = 0;
+                s_gpu.imm_count = 0;
+                g_nv2a_draw_tag = tag;
+                draw_primitive();
+                s_gpu.prim = 0;
+                g_nv2a_draw_tag = 0;
+            }
             return;
         }
         if ((param & 0xFF000000u) == 0x7D000000u) {   /* a swap tag */

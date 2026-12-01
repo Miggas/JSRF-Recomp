@@ -48,6 +48,7 @@ extern uint32_t D3D__DirtyFlags;
 extern int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 extern int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
 extern void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
+extern int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
 void *__cdecl port_d3d_streams(void);              /* D3D::g_Stream[16] (draw.cpp) */
 uint8_t *__cdecl port_d3d_slot_mapping(void);      /* g_SlotMapping[32] */
 
@@ -557,6 +558,8 @@ typedef struct {
     uint32_t first_idx;
     uint32_t vdata_hash, vdata_attr;  /* the first array's vertices as they were at the call */
     uint8_t  has_vdata;
+    uint8_t  taken;                  /* the native path holds the vertices (port_native_draw_vertices) */
+    uint32_t idx_pos;                /* where its indices are in g_idx (indexed draws) */
     uint8_t  has_idx;
     float    rsv[16];
 } VSnap;
@@ -714,6 +717,7 @@ static unsigned long g_kind[6];
 static unsigned long g_next_report = 2000;
 
 static void vreport(void);
+static void ireport(void);
 static void creport(void);
 static void freport(void);
 static void report(const char *why)
@@ -742,6 +746,7 @@ static void report(const char *why)
                  (unsigned)NF, tclean, tseen);
     }
     vreport();
+    ireport();
     creport();
     freport();
 }
@@ -1144,6 +1149,7 @@ static void creport(void)
 
 static void native_init(void);
 static void native_flip(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
+static int native_vertices(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
 static int native_clear(uint32_t tag, NvGlState *st, NvGlClearOp *op);
 
 uint32_t __cdecl port_native_clear(void *dev, uint32_t flags, uint32_t color, uint32_t zs, uint32_t rh,
@@ -1235,6 +1241,7 @@ static void native_init(void)
         if (g_use) g_nv2a_native_state = native_state;
         g_nv2a_native_clear = native_clear;
         g_nv2a_native_flip = native_flip;
+        g_nv2a_native_vertices = native_vertices;
         atexit(at_exit);
     }
     port_log("native: Direct3D's state checked against the decoded commands at each draw (%s)\n",
@@ -1310,6 +1317,85 @@ static void freport(void)
              " %lu without a tag\n", g_fasked, g_fcompared, g_fsame, g_fused, g_funtagged);
 }
 
+/* ---- step 3: the draw's vertices from the call ----
+
+   After SetStateVB, DrawVertices and DrawIndexedVertices ask port_native_draw_vertices whether the
+   native path takes the draw's vertices. If it does, the call's indices are copied here (an
+   indexed draw's; a vertex buffer draw's run is its start and count) and the library pushes one
+   NO_OPERATION (0x7C and the draw's number) in place of BEGIN_END and the indices; the executor
+   then draws with what native_vertices gives it. The vertex arrays are still set by SetStateVB
+   (checked equal to Direct3D's at every draw since p50). RECOMP_D3D_NATIVE_VERTICES=0: off. */
+#define IDX_RING (1u << 22)          /* indices kept for draws not yet drawn: 16 MB */
+static uint32_t *g_idx;
+static uint32_t g_idx_put;           /* indices written, all told (wraps with the ring) */
+static int g_use_vertices = -1;
+static unsigned long g_vtaken, g_vtoo_many, g_vlost_idx, g_vdrawn;
+
+uint32_t __cdecl port_native_draw_vertices(uint32_t kind, uint32_t count, uint32_t start, const void *pindex)
+{
+    VSnap *v;
+    if (g_on <= 0 || !g_use)
+        return 0;
+    if (g_use_vertices < 0) {
+        const char *e = getenv("RECOMP_D3D_NATIVE_VERTICES");
+        g_use_vertices = !(e && e[0] == '0');
+        if (g_use_vertices && !g_idx) g_idx = (uint32_t *)malloc(IDX_RING * sizeof(uint32_t));
+        if (!g_idx) g_use_vertices = 0;
+        port_log("native: draws' vertices from the game's calls (%s)\n",
+                 g_use_vertices ? "RECOMP_D3D_NATIVE_VERTICES=0 for the library's indices" : "off");
+    }
+    if (!g_use_vertices)
+        return 0;
+    v = &g_vring[g_seq % RING];
+    if (v->tag != g_seq || v->kind != kind || !count)
+        return 0;
+    if (count > 131072u) { g_vtoo_many++; return 0; }
+    if (kind == 4) {
+        const uint16_t *w = (const uint16_t *)pindex;
+        uint32_t i, p = g_idx_put;
+        if (!w) return 0;
+        for (i = 0; i < count; i++)
+            g_idx[(p + i) & (IDX_RING - 1)] = w[i];
+        v->idx_pos = p;
+        g_idx_put = p + count;
+    } else
+        v->first_idx = start;
+    v->count = count;
+    v->taken = 1;
+    g_vtaken++;
+    return 0x7C000000u | g_seq;
+}
+
+static int native_vertices(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n)
+{
+    const VSnap *v = &g_vring[tag % RING];
+    uint32_t i, count, pos, kind, first;
+    if (v->tag != tag || !v->taken) return 0;
+    count = v->count; pos = v->idx_pos; kind = v->kind; first = v->first_idx;
+    *prim = v->prim;
+    if (count > max) count = max;
+    if (kind == 4) {
+        if (g_idx_put - pos > IDX_RING) { g_vlost_idx++; return 0; }
+        for (i = 0; i < count; i++)
+            idx[i] = g_idx[(pos + i) & (IDX_RING - 1)];
+        if (g_idx_put - pos > IDX_RING) { g_vlost_idx++; return 0; }   /* overwritten while copied */
+    } else
+        for (i = 0; i < count; i++)
+            idx[i] = first + i;
+    if (v->tag != tag) return 0;
+    *n = count;
+    g_vdrawn++;
+    return 1;
+}
+
+static void ireport(void)
+{
+    if (g_use_vertices > 0)
+        port_log("  native: vertices: %lu draws took them from the call, %lu drawn so, %lu too many indices,"
+                 " %lu indices overwritten before drawn\n", g_vtaken, g_vdrawn, g_vtoo_many, g_vlost_idx);
+}
+
+
 uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint32_t count, uint32_t start,
                                   const void *pindex)
 {
@@ -1335,6 +1421,7 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
        indexed draw's 16-bit indices (the base goes into the arrays' addresses) */
     v->prim = prim;
     v->count = count;
+    v->taken = 0;
     v->has_idx = 0;
     if (kind == 3 || (kind == 4 && pindex)) {
         uint32_t h = 2166136261u, i;
