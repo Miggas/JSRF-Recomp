@@ -6258,6 +6258,9 @@ static int lensflare_on(void)
     if (v < 0) {
         const char *e = getenv("RECOMP_LENS_FLARE");
         v = !(e && e[0] == '0');
+#ifdef RECOMP_NO_SUN
+        v = 0;                 /* a build without the sun's redesign (the native port) */
+#endif
         fprintf(stderr, "[SUN] lens flare %s (RECOMP_LENS_FLARE=0 for off)\n", v ? "on" : "off");
     }
     return v;

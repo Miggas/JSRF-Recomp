@@ -3889,6 +3889,9 @@ static void sun_adjust(int kind, NvGlState *st)
         const char *t = getenv("RECOMP_SUN_AT");
         dbg = e && e[0] == '1';
         on = !(o && o[0] == '0');
+#ifdef RECOMP_NO_SUN
+        on = dbg = 0;          /* a build without the sun's redesign (the native port) */
+#endif
         at = t ? (float)atof(t) : 0.0f;
         fprintf(stderr, "[SUN] the game's sun %s\n", on ? "hidden by what's in front of it, our sun's picture (RECOMP_SUN=0: the game's own)"
                                                      : "as the game draws it (RECOMP_SUN=0)");
