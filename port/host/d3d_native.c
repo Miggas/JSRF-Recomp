@@ -691,8 +691,7 @@ static float g_cimg[192][4];
 static uint32_t g_cimg_gen[192], g_cimg_now = 0x80000000u;   /* far from the executor's generations:
                                                                  a program moving between the two gets all of them */
 static int g_cimg_bad;               /* the log was overrun: the image is not to be trusted */
-static float g_rsv_last[16];
-static uint32_t g_rsv_last_set;
+static uint32_t g_clast[192 * 4];   /* the game's thread: what the log last gave each register */
 
 static void clog_put(uint32_t first, const void *data, uint32_t n)
 {
@@ -700,6 +699,7 @@ static void clog_put(uint32_t first, const void *data, uint32_t n)
     const uint32_t *w = (const uint32_t *)data;
     if (!g_clog || !n || first >= 192 * 4) return;
     if (first + n > 192 * 4) n = 192 * 4 - first;
+    memcpy(g_clast + first, w, n * 4);
     p = g_cput;
     g_clog[p & (CLOG - 1)] = first | (n << 16);
     for (i = 0; i < n; i++)
@@ -746,22 +746,18 @@ static int native_const_changed(uint32_t since, uint32_t *lo, uint32_t *hi)
     return h > l;
 }
 
-/* At a draw (the game's thread): the reserved constants, logged when they change. */
+/* At a draw (the game's thread): the reserved constants, logged when they differ from what the log
+   last gave those registers. The library sends them again whenever its viewport or shader state
+   is dirty, so a constant write between (a shader's own c[58], say) does not stay: p63 kept it,
+   having logged the reserved ones only when they themselves changed. */
 static void clog_reserved(const VSnap *v)
 {
-    if ((v->rsv_set & 1) && (!(g_rsv_last_set & 1) || memcmp(g_rsv_last, v->rsv, 32))) {
+    if ((v->rsv_set & 1) && memcmp(g_clast + 58 * 4, v->rsv, 32))
         clog_put(58 * 4, v->rsv, 8);
-        memcpy(g_rsv_last, v->rsv, 32);
-        g_rsv_last_set |= 1;
-    } else if ((v->rsv_set & 2) && memcmp(g_rsv_last + 4, v->rsv + 4, 16)) {
+    else if ((v->rsv_set & 2) && memcmp(g_clast + 59 * 4, v->rsv + 4, 16))
         clog_put(59 * 4, v->rsv + 4, 4);
-        memcpy(g_rsv_last + 4, v->rsv + 4, 16);
-    }
-    if ((v->rsv_set & 4) && (!(g_rsv_last_set & 4) || memcmp(g_rsv_last + 8, v->rsv + 8, 32))) {
+    if ((v->rsv_set & 4) && memcmp(g_clast, v->rsv + 8, 32))
         clog_put(0, v->rsv + 8, 8);
-        memcpy(g_rsv_last + 8, v->rsv + 8, 32);
-        g_rsv_last_set |= 4;
-    }
 }
 
 /* ---- the shadow check ---- */
