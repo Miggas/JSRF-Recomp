@@ -138,6 +138,14 @@ void xbox_Nv2aSetSemaphoreVA(uint32_t va)
         sem_write(s_sem_last);
 }
 
+/* Draw tags (the native port's shadow check of its own Direct3D path): a
+ * NO_OPERATION whose argument has 0x7F in its top byte carries the number of
+ * the title's draw that follows, and every draw this executor builds a GL
+ * state for is shown to the observer with the last tag seen. Unset (the
+ * recomp), nothing happens. D3D's own NO_OPERATION arguments are 1-9. */
+uint32_t g_nv2a_draw_tag;
+void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
+
 static uint32_t dma_resolve(uint32_t offset)
 {
     extern uint32_t xbox_ContiguousAllocatedBytes(void);
@@ -3246,6 +3254,8 @@ static void gl_submit(uint32_t n)
     }
     if (m < 3 || !gl_state(&st))
         return;
+    if (g_nv2a_draw_observer)
+        g_nv2a_draw_observer(&st, g_nv2a_draw_tag);
     st.ws_k = ws_k_for(s_fog_direct ? XK_PRE                      /* v187 */
                        : (s_gpu.xf_mode & 3) == 2 ? XK_PROGRAM : XK_FIXED,
                        &st, &st.ws_2d);
@@ -4795,6 +4805,8 @@ static void gl_draw_batch(void)
         s_raw_active = 0;
         return;
     }
+    if (g_nv2a_draw_observer)
+        g_nv2a_draw_observer(&st, g_nv2a_draw_tag);
     if (s_raw_active) {
         NvGlVsState vs;
         build_vs_state(&vs, s_vx.kind);
@@ -7167,6 +7179,10 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
         return;
 
     case 0x0100:                                  /* NO_OPERATION */
+        if ((param & 0xFF000000u) == 0x7F000000u) {   /* a draw tag (above dma_resolve) */
+            g_nv2a_draw_tag = param & 0x00FFFFFFu;
+            return;
+        }
         /* With a non-zero argument the NV2A raises a software-method
          * interrupt here, and D3D uses that as its "GPU reached time T"
          * notification: BlockOnTime patches NO_OPERATION(5) into the fence
