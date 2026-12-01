@@ -185,8 +185,19 @@ Changes inside `port/jet2/` (all marked `// port:`):
   `jsrf_port.log`. Build fails on lld's stdcall-to-cdecl fix-ups (one was found: a `-mrtd`
   file calling the renderer's C functions).
 
+- (2026-12-01) p13–p33: the game runs through the title, menus and into play with the Xbox D3D
+  library writing NV2A push buffers for the recomp's renderer (the interim path). Fixed on the way:
+  the AV pack answer, privileged instructions, physical page 0, `-fno-auto-import` (MS inline asm and
+  .refptr), Progress vtable views (two destructor slots), header dependencies in the build, and
+  several of the image's adjacent-data layouts the code relies on (D3D__RenderState with its
+  deferred tail, MMatrix/MMath export blocks, g_inputs[4]); CRI's priority lock kept per thread.
+- **Decided (2026-12-01): the end goal is the game calling the renderer natively, with no middle
+  man** (no NV2A push buffers written and decoded). The NV2A path stays only until the game side
+  runs cleanly; then Direct3D (Xbox) is implemented on the renderer's backends directly.
+
 ## Next
 
-1. Stage 3, drawing: test p12, then fix what the renderer shows (or doesn't) from the
-   logs: push-buffer contents, surfaces, textures, the semaphore and VBlank pacing.
-2. Stage 2 leftovers: sound (DirectSound is silent), the `X*` section/launch functions.
+1. Game-side bugs still showing through the interim path (white effect textures: effect file
+   state overwritten; freezes).
+2. Stage 3 proper: Direct3D (Xbox) on the renderer's backends, no push buffers.
+3. Stage 2 leftovers: sound (DirectSound is silent), the `X*` section/launch functions.
