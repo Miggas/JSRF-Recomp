@@ -4489,7 +4489,7 @@ static void bind_texture(int stage, const NvGlTexture *t)
             px = (uint32_t *)malloc((size_t)t->width * t->height * 4);
             if (px) {
                 for (f = 0; f < faces; f++) {
-                    if (!nv2a_exec_decode_texture(stage, f, px))
+                    if (!nv2a_exec_decode_gl_texture(t, f, px))
                         memset(px, 0xFF, (size_t)t->width * t->height * 4);
                     else if (!f && s_rstandin_any && rgba_standin_upload(t, px))
                         continue;           /* v310e: a bigger one went up */

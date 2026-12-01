@@ -46,6 +46,7 @@ extern void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*at
 extern uint32_t D3D__DirtyFlags;
 extern int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 extern int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
+extern void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 void *__cdecl port_d3d_streams(void);              /* D3D::g_Stream[16] (draw.cpp) */
 uint8_t *__cdecl port_d3d_slot_mapping(void);      /* g_SlotMapping[32] */
 
@@ -693,6 +694,7 @@ static unsigned long g_next_report = 2000;
 
 static void vreport(void);
 static void creport(void);
+static void freport(void);
 static void report(const char *why)
 {
     unsigned i, clean = 0;
@@ -720,6 +722,7 @@ static void report(const char *why)
     }
     vreport();
     creport();
+    freport();
 }
 
 static void at_exit(void) { if (g_on > 0 && g_draws) report("at exit"); }
@@ -1089,6 +1092,7 @@ static void creport(void)
 }
 
 static void native_init(void);
+static void native_flip(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 static int native_clear(uint32_t tag, NvGlState *st, NvGlClearOp *op);
 
 uint32_t __cdecl port_native_clear(void *dev, uint32_t flags, uint32_t color, uint32_t zs, uint32_t rh,
@@ -1179,13 +1183,78 @@ static void native_init(void)
         g_no_ff_light = getenv("RECOMP_NO_FF_LIGHTING") != NULL;
         if (g_use) g_nv2a_native_state = native_state;
         g_nv2a_native_clear = native_clear;
+        g_nv2a_native_flip = native_flip;
         atexit(at_exit);
     }
     port_log("native: Direct3D's state checked against the decoded commands at each draw (%s)\n",
              g_on ? "RECOMP_D3D_NATIVE=0 turns it off" : "off");
     if (g_on)
-        port_log("native: draws and clears use the state taken from Direct3D (%s)\n",
+        port_log("native: draws and clears use the state taken from Direct3D, flips are compared (%s)\n",
                  g_use ? "RECOMP_D3D_NATIVE_DRAW=0 for the decoded state" : "off");
+}
+
+/* ---- flips ----
+
+   D3D's Swap names the frame it shows: the render target it is called with, the frame the game
+   just finished. The executor shows the surface last drawn into; the two are compared at its
+   FLIP_STALL. Only compared for now: RECOMP_D3D_NATIVE_FLIP=1 shows Swap's.
+
+   Textures: the renderer decodes a texture from its own description (NvGlTexture, which here
+   comes from Direct3D) through nv2a_exec_decode_gl_texture, no longer from the decoder's. */
+#define FRING 64
+typedef struct { uint32_t tag, ok, surf_va, pitch; } FSnap;
+static FSnap g_fring[FRING];
+static uint32_t g_fseq;
+static unsigned long g_fasked, g_fcompared, g_fsame, g_fused, g_funtagged;
+static uint32_t g_fshown;
+static int g_use_flip = -1;   /* compared only, until a run shows they agree (RECOMP_D3D_NATIVE_FLIP=1 uses Swap's) */
+
+uint32_t __cdecl port_native_flip(void *dev)
+{
+    FSnap *f;
+    NvGlState st;
+    if (g_on < 0)
+        native_init();
+    if (g_on <= 0)
+        return 0;
+    g_fasked++;
+    if (++g_fseq > 0x00FFFFFFu) g_fseq = 1;
+    f = &g_fring[g_fseq % FRING];
+    f->tag = g_fseq;
+    f->ok = build_state(dev, &st);
+    f->surf_va = st.surf_va;
+    f->pitch = st.pitch;
+    return 0x7D000000u | g_fseq;
+}
+
+static void native_flip(uint32_t tag, uint32_t *surf_va, uint32_t *pitch)
+{
+    FSnap f;
+    if (!tag) { g_funtagged++; return; }
+    f = g_fring[tag % FRING];
+    if (f.tag != tag || !f.ok) return;
+    g_fcompared++;
+    if (f.surf_va == *surf_va && f.pitch == *pitch)
+        g_fsame++;
+    else if (g_fshown < 8) {
+        g_fshown++;
+        port_log("native: flip %u: Swap shows %08x (pitch %u), the executor %08x (pitch %u)\n", tag, f.surf_va,
+                 f.pitch, *surf_va, *pitch);
+    }
+    if (g_use_flip < 0) {
+        const char *e = getenv("RECOMP_D3D_NATIVE_FLIP");
+        g_use_flip = e && e[0] == '1';
+    }
+    if (!g_use || !g_use_flip || !f.surf_va) return;
+    *surf_va = f.surf_va;
+    *pitch = f.pitch;
+    g_fused++;
+}
+
+static void freport(void)
+{
+    port_log("  native: flips: %lu swaps, %lu compared, %lu the same frame, %lu shown as Swap named it,"
+             " %lu without a tag\n", g_fasked, g_fcompared, g_fsame, g_fused, g_funtagged);
 }
 
 uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)

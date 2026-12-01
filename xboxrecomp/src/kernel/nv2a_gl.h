@@ -269,5 +269,6 @@ void nv2a_gl_dxt3_shrink(const void *src, int w, int h, int k, void *dst);
 /* Provided by nv2a_pb_exec.c: decode texture stage `stage` face `face` to
  * width*height A8R8G8B8 texels, row 0 first. Returns 0 on failure. */
 int nv2a_exec_decode_texture(int stage, uint32_t face, uint32_t *out);
+int nv2a_exec_decode_gl_texture(const NvGlTexture *t, uint32_t face, uint32_t *out);
 
 #endif

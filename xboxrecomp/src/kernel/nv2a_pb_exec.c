@@ -159,6 +159,11 @@ int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
  * the game asked for and may replace it (and st's surface). */
 uint32_t g_nv2a_clear_tag;
 int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
+/* ...and for the frame a flip shows: D3D's Swap tags itself, and at
+ * FLIP_STALL the native path compares the surface the executor would show
+ * (the last one drawn into) with the one Swap named, and may replace it. */
+uint32_t g_nv2a_flip_tag;
+void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 
 static uint32_t dma_resolve(uint32_t offset)
 {
@@ -2742,9 +2747,26 @@ static uint32_t tex_bytes(const Texture *t)
  * without its per-texel work: DXT blocks are decoded once each, and swizzled
  * addresses come from per-row and per-column tables. Uploads were 2.7 ms
  * each in run 50, about 1.3 s of every 10 in play. */
+static int decode_texture(const Texture *t, uint32_t face, uint32_t *out);
 int nv2a_exec_decode_texture(int stage, uint32_t face, uint32_t *out)
 {
-    const Texture *t = &s_gpu.texs[stage];
+    return decode_texture(&s_gpu.texs[stage], face, out);
+}
+
+/* The same from the renderer's description of the texture, so a texture
+ * whose description did not come from the decoded methods decodes too. */
+int nv2a_exec_decode_gl_texture(const NvGlTexture *g, uint32_t face, uint32_t *out)
+{
+    Texture t;
+    memset(&t, 0, sizeof t);
+    t.offset = g->offset; t.width = g->width; t.height = g->height; t.pitch = g->pitch;
+    t.color = g->color; t.addr_u = g->addr_u; t.addr_v = g->addr_v; t.palette = g->palette;
+    t.levels = g->levels; t.filter = g->filter; t.cube = g->cube; t.valid = g->valid;
+    return decode_texture(&t, face, out);
+}
+
+static int decode_texture(const Texture *t, uint32_t face, uint32_t *out)
+{
     const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
     uint32_t u, v, off = face ? face * tex_face_stride(t) : 0;
     uint32_t base = t->offset + off, W = t->width, H = t->height;
@@ -2806,8 +2828,8 @@ int nv2a_exec_decode_texture(int stage, uint32_t face, uint32_t *out)
             ;
         if (k == nsaid && nsaid < 32) {
             said[nsaid++] = t->color;
-            fprintf(stderr, "[GPU] texture format 0x%02X (%ux%u at 0x%08X, stage %d) is not"
-                            " decoded: drawn white\n", t->color, W, H, t->offset, stage);
+            fprintf(stderr, "[GPU] texture format 0x%02X (%ux%u at 0x%08X) is not"
+                            " decoded: drawn white\n", t->color, W, H, t->offset);
         }
     }
     for (v = 0; v < t->height; v++)
@@ -7215,6 +7237,10 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
             g_nv2a_clear_tag = param & 0x00FFFFFFu;
             return;
         }
+        if ((param & 0xFF000000u) == 0x7D000000u) {   /* a swap tag */
+            g_nv2a_flip_tag = param & 0x00FFFFFFu;
+            return;
+        }
         /* With a non-zero argument the NV2A raises a software-method
          * interrupt here, and D3D uses that as its "GPU reached time T"
          * notification: BlockOnTime patches NO_OPERATION(5) into the fence
@@ -7279,6 +7305,11 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
             uint32_t pitch = s_gpu.drawn_offset ? s_gpu.drawn_pitch
                                                 : s_gpu.pitch;
             uint32_t show = done ? dma_resolve(done) : 0, show_pitch = pitch;
+            if (g_nv2a_native_flip) {       /* the frame Direct3D's Swap named */
+                g_nv2a_native_flip(g_nv2a_flip_tag, &show, &pitch);
+                show_pitch = pitch;
+            }
+            g_nv2a_flip_tag = 0;
             if (nv2a_gl_active()) {
                 /* Asynchronous: what is shown is the frame whose read-back
                  * the previous flip started (nv2a_gl_present). */

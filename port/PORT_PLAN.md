@@ -210,10 +210,30 @@ Changes inside `port/jet2/` (all marked `// port:`):
   longer in the repository (it includes Microsoft's libraries as decompiled): the build
   fetches it at `port/JET2_COMMIT` and applies `port/jet2.patch` (`port/tools/jet2.sh`).
 
+- (2026-12-01) p45–p55: **native drawing, by steps, checked at every draw** (`host/d3d_native.c`).
+  The library's draw, clear and swap entries hand the game's Direct3D state to the port and
+  push a NO_OPERATION tag; the executor compares what it decoded with it.
+  - Shadow check (p45–p51): render target, clip and scissors, raster state, fog, the pixel
+    shader or fixed-function combiners, the four texture stages, the vertex program (packed
+    by `nv2a_vsh_pack_program`), constants c[96..191], vertex arrays, fog mode, and the
+    fixed-function matrices, texgen and lights (`port_d3d_ff` in `lazy.cpp`). All match over
+    200,000 draws; a singular model-view's inverse is undefined in the library and not compared.
+  - p52: draws use Direct3D's state; p53: clears too; p55: textures decode from the renderer's
+    own description (`nv2a_exec_decode_gl_texture`), and flips are compared (not yet used).
+    `RECOMP_D3D_NATIVE_DRAW=0` goes back to the decoded state, `RECOMP_D3D_NATIVE=0` turns it
+    all off.
+  - Still the executor's: vertex data and constants (streamed to the GPU), fences, the flip's
+    pacing, and its own picture adjustments (widescreen, HUD, sun, see-through).
+- (2026-12-01) p54: a cubic curve's point at t = 0 is the curve descriptor read as floats
+  (matching code). On the Xbox that is the origin; in a 32-bit Windows process an address above
+  1 GB is not, and in some runs the can thrown to the counter showed for a frame by the trick
+  counter. Now the origin. **Watching**: no repeat in several runs, not yet called fixed.
+
 ## Next
 
-1. Stage 3 proper: Direct3D (Xbox) on the renderer's backends, no push buffers. First, which
-   D3D calls JSRF makes and how often, so the work goes where the game spends its time.
+1. Stage 3 proper: Direct3D (Xbox) on the renderer's backends, no push buffers. Left after the
+   flips: vertex data and constants from the device and streams, fences and the GPU's progress
+   without the push buffer, then draws made at the call (ordering with the GL thread).
 2. Longer play-testing for game-side bugs (freezes, crashes, saves).
 3. Linux (i386) and the Steam Deck; then the launcher building and running the port.
 4. Stage 2 leftovers: the `X*` section/launch functions still stubbed.

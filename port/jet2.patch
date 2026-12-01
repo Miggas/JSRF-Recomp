@@ -1324,6 +1324,29 @@ index b1636a3..388f834 100644
 +__forceinline
 +#endif
 +bool __stdcall IsCompressedD3DFORMAT(
+diff --git a/src/XDK/D3D/present.cpp b/src/XDK/D3D/present.cpp
+index beb6965..46f3b3b 100644
+--- a/src/XDK/D3D/present.cpp
++++ b/src/XDK/D3D/present.cpp
+@@ -675,0 +676,5 @@ __forceinline void SwapStart(CDevice *pDevice)
++#ifdef JSRF_PORT
++// port: the native path's flips (port/host/d3d_native.c): the frame this Swap shows, kept under a
++// number the NO_OPERATION tag ahead of the swap's methods carries (as draw.cpp does).
++extern "C" DWORD __cdecl port_native_flip(void *pDevice);
++#endif
+@@ -681,0 +687,12 @@ DWORD WINAPI D3DDevice_Swap(
++#ifdef JSRF_PORT
++    {
++        DWORD tag = port_native_flip(pDevice);
++        if (tag)
++        {
++            DWORD *pPush = pDevice->StartPush();
++            Push1V(pPush, 0x0100, tag);   // NV097_NO_OPERATION
++            pDevice->EndPush(pPush + 2);
++        }
++    }
++#endif
++
 diff --git a/src/XDK/D3D/pshader.cpp b/src/XDK/D3D/pshader.cpp
 index 1397d20..05db5f6 100644
 --- a/src/XDK/D3D/pshader.cpp
