@@ -75,6 +75,7 @@ int nv2a_vsh_gpu_program(uint32_t out[NV2A_VSH_SLOTS][4], uint32_t *gen);
 /* The same packing for any program image: the program at slot `start` of
  * prog[NV2A_VSH_SLOTS][4], to its FINAL instruction; returns the count (0:
  * none marked final). Pure: the executor's own program is not touched. */
+uint32_t nv2a_vsh_program_inputs(const uint32_t (*prog)[4], uint32_t start);
 int nv2a_vsh_pack_program(const uint32_t (*prog)[4], uint32_t start,
                           uint32_t out[NV2A_VSH_SLOTS][4]);
 uint32_t nv2a_vsh_input_mask(void);

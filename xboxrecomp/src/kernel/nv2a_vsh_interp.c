@@ -424,6 +424,19 @@ int nv2a_vsh_pack_program(const uint32_t (*prog)[4], uint32_t start,
     return n;
 }
 
+/* The inputs (v0..v15) read by the program at slot `start` of any program image: pure. */
+uint32_t nv2a_vsh_program_inputs(const uint32_t (*prog)[4], uint32_t start)
+{
+    VshIns dec[NV2A_VSH_SLOTS];
+    uint32_t m = 0;
+    int n = decode_from(prog, start, dec), k, j;
+    for (k = 0; k < n; k++)
+        for (j = 0; j < 3; j++)
+            if (dec[k].src[j].mux == 2)
+                m |= 1u << (dec[k].src[j].reg & 15);
+    return m;
+}
+
 uint32_t nv2a_vsh_input_mask(void)
 {
     uint32_t m = 0;

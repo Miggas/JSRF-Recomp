@@ -49,6 +49,9 @@ extern int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 extern int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
 extern void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 extern int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
+extern int (*g_nv2a_native_layout)(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4],
+                                   int *nins, uint32_t *need);
+void nv2a_exec_native_stats(unsigned long *drawn, unsigned long *need_differs, unsigned long *kind_differs);
 void *__cdecl port_d3d_streams(void);              /* D3D::g_Stream[16] (draw.cpp) */
 uint8_t *__cdecl port_d3d_slot_mapping(void);      /* g_SlotMapping[32] */
 
@@ -560,6 +563,7 @@ typedef struct {
     uint8_t  has_vdata;
     uint8_t  taken;                  /* the native path holds the vertices (port_native_draw_vertices) */
     uint32_t cpos;                   /* the constant log's end at the call */
+    uint32_t need;                   /* the vertex inputs the draw reads */
     uint32_t c58_src, c58_at;        /* diagnosis: c[58]'s last writer into the log, and where */
     float    c58_last[4];
     uint32_t idx_pos;                /* where its indices are in g_idx (indexed draws) */
@@ -676,6 +680,7 @@ static void build_vertex(void *dev, uint32_t kind, VSnap *v)
 
 static void native_init(void);
 static int g_on;
+static int g_use_layout = -1;   /* step 1 (below) */
 
 /* ---- the constants, in the order they are set ----
 
@@ -1285,6 +1290,8 @@ static void creport(void)
 static void native_init(void);
 static void native_flip(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 static int native_vertices(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
+static int native_layout(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4], int *nins,
+                         uint32_t *need);
 static int native_clear(uint32_t tag, NvGlState *st, NvGlClearOp *op);
 
 uint32_t __cdecl port_native_clear(void *dev, uint32_t flags, uint32_t color, uint32_t zs, uint32_t rh,
@@ -1378,6 +1385,7 @@ static void native_init(void)
         g_nv2a_native_clear = native_clear;
         g_nv2a_native_flip = native_flip;
         g_nv2a_native_vertices = native_vertices;
+        g_nv2a_native_layout = native_layout;
         atexit(at_exit);
     }
     port_log("native: Direct3D's state checked against the decoded commands at each draw (%s)\n",
@@ -1526,11 +1534,72 @@ static int native_vertices(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t
 
 static void ireport(void)
 {
+    if (g_use_layout > 0) {
+        unsigned long d, nd, kd;
+        nv2a_exec_native_stats(&d, &nd, &kd);
+        port_log("  native: layout: %lu draws on Direct3D's layout and program, inputs differing from the"
+                 " decoded in %lu, the executor's own reading of the draw different in %lu\n", d, nd, kd);
+    }
     if (g_use_vertices > 0)
         port_log("  native: vertices: %lu draws took them from the call, %lu drawn so, %lu too many indices,"
                  " %lu indices overwritten before drawn\n", g_vtaken, g_vdrawn, g_vtoo_many, g_vlost_idx);
 }
 
+
+/* ---- step 1 of drawing without the push buffer: the draw's own description ----
+
+   At a draw the native path holds the vertices of (0x7C), the executor's GPU vertex path takes
+   the vertex arrays, the program and the inputs to fetch from here, not from the methods it
+   decoded. The rest of its path (the vertex ring, the renderer, its picture adjustments) is
+   unchanged. RECOMP_D3D_NATIVE_LAYOUT=0: the decoded ones. */
+
+static uint32_t ff_need(const PortFF *ff)
+{
+    uint32_t need = (1u << 0) | (1u << 3) | (1u << 4) | (0xFu << 9), a;
+    if (ff->skin) need |= 1u << 1;
+    if (ff->lighting && !g_no_ff_light) need |= 1u << 2;
+    for (a = 0; a < 4; a++)
+        if (ff->texgen[a][0] == 0x2402 || ff->texgen[a][0] == 0x8511 || ff->texgen[a][0] == 0x8512)
+            need |= 1u << 2;
+    return need;
+}
+
+static int native_layout(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4], int *nins,
+                         uint32_t *need)
+{
+    const VSnap *v = &g_vring[tag % RING];
+    uint32_t i;
+    if (g_use_layout < 0) {
+        const char *e = getenv("RECOMP_D3D_NATIVE_LAYOUT");
+        g_use_layout = !(e && e[0] == '0');
+        port_log("native: the executor's vertex path takes the draw's layout and program from Direct3D (%s)\n",
+                 g_use_layout ? "RECOMP_D3D_NATIVE_LAYOUT=0 for the decoded ones" : "off");
+    }
+    if (!g_use_layout || v->tag != tag || v->layout != 2) return 0;
+    if (v->mode == NV_GL_VS_PROGRAM) {
+        const Prog *p;
+        if (v->prog == 0xFFFF) return 0;
+        p = &g_progs[v->prog];
+        if (p->hash != v->prog_hash || p->n != v->nins || !p->n) return 0;
+        *prog = (const uint32_t (*)[4])p->w;
+        *nins = (int)p->n;
+        *need = v->need;
+    } else if (v->mode == NV_GL_VS_FF) {
+        *prog = NULL;
+        *nins = 0;
+        *need = ff_need(&v->ff);
+    } else
+        return 0;
+    for (i = 0; i < 16; i++) {
+        uint32_t f = v->fmt[i];
+        attr[i][0] = (v->has_off & (1u << i)) ? v->off[i] : 0;
+        attr[i][1] = f & 15;
+        attr[i][2] = (f >> 4) & 15;
+        attr[i][3] = (f >> 8) & 0xFF;
+    }
+    *mode = v->mode;
+    return v->tag == tag;
+}
 
 uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint32_t count, uint32_t start,
                                   const void *pindex)
@@ -1554,6 +1623,9 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
     v = &g_vring[g_seq % RING];
     build_vertex(dev, kind, v);
     v->cpos = g_cput;
+    v->need = v->mode == NV_GL_VS_PROGRAM
+        ? nv2a_vsh_program_inputs((const uint32_t (*)[4])((uint8_t *)dev + DEV_VSSLOTS), DEV_U32(dev, DEV_VSSTART))
+        : 0;
     v->c58_src = g_c58_src; v->c58_at = g_c58_at;
     memcpy(v->c58_last, g_clast + 58 * 4, 16);
     /* the vertices as the executor numbers them: a vertex buffer draw's run from StartVertex, an

@@ -170,6 +170,27 @@ void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
  * in place of BEGIN_END and the indices; this gives the primitive and the
  * indices back (at most max) for the draw with that tag, 1 when it has them. */
 int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
+/* ...and the draw's vertex layout and program, from Direct3D: the 16 arrays
+ * as {offset, type, size, stride}, the vertex shader mode (NV_GL_VS_FF or
+ * NV_GL_VS_PROGRAM; anything else is left to the executor), the packed
+ * program, and the inputs the draw reads. With them the executor's GPU
+ * vertex path runs on the native path's description of the draw instead of
+ * the one decoded from the methods (step 1 of drawing without the push
+ * buffer). Returns 1 when it has them. */
+int (*g_nv2a_native_layout)(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4],
+                            int *nins, uint32_t *need);
+static struct {
+    int active, mode, nins;
+    const uint32_t (*prog)[4];
+    uint32_t need;
+    unsigned long drawn, need_differs, kind_differs;
+} s_nat_over;
+void nv2a_exec_native_stats(unsigned long *drawn, unsigned long *need_differs, unsigned long *kind_differs)
+{
+    *drawn = s_nat_over.drawn;
+    *need_differs = s_nat_over.need_differs;
+    *kind_differs = s_nat_over.kind_differs;
+}
 
 static uint32_t dma_resolve(uint32_t offset)
 {
@@ -4662,13 +4683,39 @@ static int gl_transform(int kind, float zmax)
             && !(kind == XK_PROGRAM && nv2a_vsh_writes_constants())) {
         uint32_t need = 0, present = 0, a, k = 0;
         float tmp[4];
-        if (kind == XK_PROGRAM) {
+        if (s_nat_over.active && (kind == XK_PROGRAM) != (s_nat_over.mode == NV_GL_VS_PROGRAM)) {
+            s_nat_over.kind_differs++;             /* the executor's own reading of the draw */
+            s_nat_over.active = 0;
+        }
+        if (kind == XK_PROGRAM && s_nat_over.active && s_nat_over.prog && s_nat_over.nins > 0) {
+            /* step 1: Direct3D's program and the inputs it reads */
+            if (!nv2a_gl_prepare_vsh(s_nat_over.prog, s_nat_over.nins))
+                goto cpu_path;
+            need = s_nat_over.need;
+            if (need != nv2a_vsh_input_mask()) s_nat_over.need_differs++;
+            s_nat_over.drawn++;
+        } else if (kind == XK_PROGRAM) {
             int nins = vsh_packed(NULL);
             if (!nins)
                 return 0;                          /* no program loaded */
             if (!nv2a_gl_prepare_vsh((const uint32_t (*)[4])s_vsh_pack, nins))
                 goto cpu_path;                     /* its shader did not build */
             need = nv2a_vsh_input_mask();
+        } else if (s_nat_over.active) {
+            int c;
+            uint32_t own = (1u << 0) | (1u << 3) | (1u << 4) | (0xFu << 9);
+            if (s_gpu.ff_skin_mode)
+                own |= 1u << 1;
+            if (s_gpu.ff_lighting && !ff_lighting_off())
+                own |= 1u << 2;
+            for (a = 0; a < 4; a++)
+                for (c = 0; c < 4; c++)
+                    if (s_gpu.ff_texgen[a][c] == 0x2402 || s_gpu.ff_texgen[a][c] == 0x8511
+                            || s_gpu.ff_texgen[a][c] == 0x8512)
+                        own |= 1u << 2;
+            need = s_nat_over.need;
+            if (need != own) s_nat_over.need_differs++;
+            s_nat_over.drawn++;
         } else {
             int c;
             need = (1u << 0) | (1u << 3) | (1u << 4) | (0xFu << 9);
@@ -7251,12 +7298,28 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
             uint32_t tag = param & 0x00FFFFFFu, prim = 0, n = 0;
             if (g_nv2a_native_vertices
                     && g_nv2a_native_vertices(tag, &prim, s_gpu.idx, s_max_indices(), &n) && n) {
+                uint32_t attr[16][4];
+                int mode = 0;
                 s_gpu.prim = prim;
                 s_gpu.idx_count = n;
                 s_gpu.inline_count = 0;
                 s_gpu.imm_count = 0;
                 g_nv2a_draw_tag = tag;
+                if (g_nv2a_native_layout
+                        && g_nv2a_native_layout(tag, attr, &mode, &s_nat_over.prog, &s_nat_over.nins,
+                                                &s_nat_over.need)) {
+                    int a;
+                    for (a = 0; a < NV_VERTEX_ATTRS && a < 16; a++) {
+                        s_gpu.attr[a].offset = attr[a][0];
+                        s_gpu.attr[a].type = attr[a][1];
+                        s_gpu.attr[a].size = attr[a][2];
+                        s_gpu.attr[a].stride = attr[a][3];
+                    }
+                    s_nat_over.mode = mode;
+                    s_nat_over.active = 1;
+                }
                 draw_primitive();
+                s_nat_over.active = 0;
                 s_gpu.prim = 0;
                 g_nv2a_draw_tag = 0;
             }
