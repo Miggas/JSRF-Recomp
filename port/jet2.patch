@@ -1365,6 +1365,70 @@ index ff33b46..698199a 100644
 +#else
 @@ -37,0 +41 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
 +#endif
+diff --git a/src/XDK/D3D/state.cpp b/src/XDK/D3D/state.cpp
+index f450684..17a276c 100644
+--- a/src/XDK/D3D/state.cpp
++++ b/src/XDK/D3D/state.cpp
+@@ -1460,0 +1461,59 @@ BYTE g_SlotMapping[] =
++
++#ifdef JSRF_PORT
++// port: the reserved vertex constants as CommonSetViewport and CommonSetPassthroughProgram set them
++// (port/include/port_ff.h): out[0..3] c[58] (viewport scale), out[4..7] c[59] (offset), out[8..15]
++// c[0] and c[1] of the passthrough program. Returns which were set: 1 c[58] and c[59], 2 c[59]'s x
++// and y only (fixed function), 4 c[0] and c[1].
++extern "C" DWORD __cdecl port_d3d_reserved(float *out)
++{
++    CDevice *pDevice = g_pDevice;
++    DWORD set = 0;
++    FLOAT xViewport = pDevice->m_Viewport.X * pDevice->m_SuperSampleScaleX
++                    + pDevice->m_ScreenSpaceOffsetX;
++    FLOAT yViewport = pDevice->m_Viewport.Y * pDevice->m_SuperSampleScaleY
++                    + pDevice->m_ScreenSpaceOffsetY;
++    BOOL ms = (pDevice->m_StateFlags & STATE_MULTISAMPLING) && D3D__RenderState[D3DRS_MULTISAMPLEANTIALIAS];
++    if (ms)
++    {
++        xViewport -= 0.5f;
++        yViewport -= 0.5f;
++    }
++    if (pDevice->m_pVertexShader->Flags & (VERTEXSHADER_PASSTHROUGH | VERTEXSHADER_PROGRAM))
++    {
++        if (!(pDevice->m_StateFlags & STATE_NORESERVEDCONSTANTS))
++        {
++            FLOAT fm11 = 0.5f * pDevice->m_Viewport.Width * pDevice->m_SuperSampleScaleX;
++            FLOAT fm41 = fm11;
++            FLOAT fm22 = -0.5f * pDevice->m_Viewport.Height * pDevice->m_SuperSampleScaleY;
++            FLOAT fm42 = -fm22;
++            FLOAT fm33 = pDevice->m_ZScale * (pDevice->m_Viewport.MaxZ - pDevice->m_Viewport.MinZ);
++            FLOAT fm43 = pDevice->m_ZScale * (pDevice->m_Viewport.MinZ);
++            out[0] = fm11; out[1] = fm22; out[2] = fm33; out[3] = 0.0f;
++            out[4] = fm41 + xViewport; out[5] = fm42 + yViewport; out[6] = fm43; out[7] = 0.0f;
++            set |= 1;
++        }
++    }
++    else
++    {
++        out[4] = xViewport; out[5] = yViewport; out[6] = 0.0f; out[7] = 0.0f;
++        set |= 2;
++    }
++    if (pDevice->m_pVertexShader->Flags & VERTEXSHADER_PASSTHROUGH)
++    {
++        float wScale = (D3D__RenderState[D3DRS_ZENABLE] == D3DZB_USEW)
++                     ? pDevice->m_InverseWFar * pDevice->m_ZScale
++                     : 1.0f;
++        float multiSampleOffset = ms ? 0.5f : 0.0f;
++        out[8] = pDevice->m_SuperSampleScaleX;
++        out[9] = pDevice->m_SuperSampleScaleY;
++        out[10] = pDevice->m_ZScale;
++        out[11] = wScale;
++        out[12] = pDevice->m_ScreenSpaceOffsetX - multiSampleOffset;
++        out[13] = pDevice->m_ScreenSpaceOffsetY - multiSampleOffset;
++        out[14] = 0.0f;
++        out[15] = 0.0f;
++        set |= 4;
++    }
++    return set;
++}
++#endif
 diff --git a/src/XDK/D3D/surface.cpp b/src/XDK/D3D/surface.cpp
 index b9f3bbb..482942b 100644
 --- a/src/XDK/D3D/surface.cpp

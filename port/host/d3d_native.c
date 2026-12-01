@@ -551,6 +551,8 @@ typedef struct {
     uint32_t fog_mode;
     float    fog_param[2];
     PortFF   ff;                     /* fixed function only */
+    uint32_t rsv_set;                /* port_d3d_reserved: c[58], c[59], c[0], c[1] */
+    float    rsv[16];
 } VSnap;
 
 static uint32_t hash_words(const uint32_t *w, size_t n)
@@ -599,6 +601,7 @@ static void build_vertex(void *dev, uint32_t kind, VSnap *v)
     }
     if (v->mode == NV_GL_VS_FF)
         port_d3d_ff(&v->ff);
+    v->rsv_set = vsh ? (uint32_t)port_d3d_reserved(v->rsv) : 0;
     v->layout = 0;
     v->has_off = 0;
     if (vsh && kind >= 1 && kind <= 4 && !(D3D__DirtyFlags & DIRTY_DIRECT_INPUT)) {
@@ -786,12 +789,13 @@ static void observe(const NvGlState *dec, uint32_t tag)
 /* the vertex side: one entry per thing compared */
 enum { V_MODE, V_NINS, V_PROG, V_CONST, V_ATTR, V_STRIDE, V_OFFSET, V_FOGON, V_FOGMODE, V_FOGBIAS,
        V_FOGSCALE, V_SKIN, V_MV, V_COMPOSITE, V_INVMV, V_TEXMATON, V_TEXMAT, V_TEXGEN, V_TEXPLANE,
-       V_LIGHTING, V_LIGHTSETUP, V_AMBIENT, V_LIGHTCOLOUR, V_LIGHTPLACE, V_N };
+       V_LIGHTING, V_LIGHTSETUP, V_AMBIENT, V_LIGHTCOLOUR, V_LIGHTPLACE, V_VIEWPORT, V_PASSCONST, V_N };
 static const char *const g_vname[V_N] = {
     "mode", "program length", "program", "constants", "attr type/size", "attr stride", "attr offset",
     "fog enable", "fog mode", "fog bias", "fog scale",
     "skin mode", "model-view", "composite", "inverse mv", "texmat on", "texmat", "texgen", "texgen plane",
-    "lighting", "light setup", "ambient", "light colour", "light place",
+    "lighting", "light setup", "ambient", "light colour", "light place", "viewport c58/59",
+    "passthrough c0/1",
 };
 static unsigned long g_vff, g_vff_direct;
 static unsigned long g_used, g_used_vs, g_not_used;   /* stage 2 (below) */
@@ -905,6 +909,16 @@ static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uin
     if (v->tag != tag) { g_vlost++; return; }
     k = v->kind;
     g_vcompared++;
+    if (vs->consts) {                    /* the reserved constants the library sets */
+        const float *c = (const float *)vs->consts;
+        if (v->rsv_set & 1) {
+            vcmpw(V_VIEWPORT, &v->rsv[0], c + 58 * 4, 4, tag, k, "c", 58);
+            vcmpw(V_VIEWPORT, &v->rsv[4], c + 59 * 4, 4, tag, k, "c", 59);
+        } else if (v->rsv_set & 2)
+            vcmpw(V_VIEWPORT, &v->rsv[4], c + 59 * 4, 4, tag, k, "c", 59);
+        if (v->rsv_set & 4)
+            vcmpw(V_PASSCONST, &v->rsv[8], c, 8, tag, k, "c", 0);
+    }
     if (v->mode == 3) { g_vpass++; return; }
     vnote(V_MODE, v->mode == vs->mode, tag, k, "native %u decoded %d", v->mode, vs->mode);
     if (v->mode == NV_GL_VS_PROGRAM && vs->mode == NV_GL_VS_PROGRAM) {

@@ -22,4 +22,10 @@ typedef struct PortFF {
 extern "C"
 #endif
 void __cdecl port_d3d_ff(PortFF *o);
+/* The reserved vertex constants (state.cpp): out[16] = c[58], c[59], c[0], c[1]; returns which
+   were set: 1 c[58] and c[59], 2 c[59].xy only (fixed function), 4 c[0] and c[1] (passthrough). */
+#ifdef __cplusplus
+extern "C"
+#endif
+unsigned long __cdecl port_d3d_reserved(float *out);
 #endif
