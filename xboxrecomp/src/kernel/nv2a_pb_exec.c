@@ -4045,6 +4045,20 @@ static void drawlog(int kind, const NvGlState *st)
             st->blend_enable, st->blend_sfactor, st->blend_dfactor,
             st->alpha_test, st->alpha_func, st->alpha_ref, st->color_mask, st->cull_enable,
             st->surf_va, st->width, st->height);
+    if (s_gpu.texs[0].valid) {
+        /* the texture: its format, palette and first bytes (white textures) */
+        const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
+        const Texture *t = &s_gpu.texs[0];
+        const uint32_t *tx = (const uint32_t *)(mem + t->offset);
+        fprintf(stderr, "[DRAWLOG]      tex0: fmt 0x%02X levels %u ctl0 %08X filter %08X palette %08X"
+                " texels %08X %08X %08X %08X",
+                t->color, t->levels, t->ctl0, t->filter, t->palette, tx[0], tx[1], tx[2], tx[3]);
+        if (t->palette) {
+            const uint32_t *pl = (const uint32_t *)(mem + t->palette);
+            fprintf(stderr, " clut %08X %08X %08X %08X", pl[0], pl[1], pl[2], pl[3]);
+        }
+        fprintf(stderr, "\n");
+    }
     if (kind == XK_FIXED)
         drawlog_ff();
 }
