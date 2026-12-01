@@ -1,8 +1,8 @@
 # JSRF native port: the plan
 
 The `port` branch of JSRF-Recomp: Jet Set Radio Future built from source (the Jet2
-decompilation, `port/jet2/`, CC0, from github.com/2Jet2Set/Jet2 at the commit in
-`port/jet2/UPSTREAM`) with Zig/clang, no Xbox SDK, and as little emulation as
+decompilation, CC0, from github.com/2Jet2Set/Jet2 at the commit in `port/JET2_COMMIT`,
+fetched into `port/jet2/` by the build with the port's changes from `port/jet2.patch`) with Zig/clang, no Xbox SDK, and as little emulation as
 possible. Branched from `test` at v316b; the recomp stays as it is on `test`.
 
 ## Why
@@ -19,8 +19,11 @@ can go straight to our renderer.
   Our own headers stand in for the XDK's (`xtl.h`, Direct3D 8 for Xbox, XAPI), written
   from what the code uses.
 - No game files in the repo; players use their own copy, as with the recomp.
-- Jet2 is CC0: its source may be used as is. It is kept apart in `port/jet2/` so it
-  can be updated from upstream. New code goes in `port/include/`, `port/src/` and
+- Jet2 is CC0, but some of its files are Microsoft's libraries as decompiled (their headers
+  say so), so this repository does not carry Jet2: `port/tools/jet2.sh fetch` (run by the
+  build) clones it at the pinned commit and applies `port/jet2.patch`, which has no context
+  lines so it quotes as little of Jet2 as it can; `jet2.sh patch` writes the patch back after
+  editing. It is kept apart in `port/jet2/` so it can be updated from upstream. New code goes in `port/include/`, `port/src/` and
   `port/host/`; changes inside `port/jet2/` are kept few and small, each marked
   `// port:` (or under `#ifdef JSRF_PORT` where VC7's version should stay readable),
   and listed below, so an update from upstream can carry them over.

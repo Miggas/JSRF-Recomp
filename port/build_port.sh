@@ -11,6 +11,8 @@ OPT=${OPT:--O2}
 [ "$CLEAN" = 1 ] && rm -rf "$B"
 mkdir -p "$B/o"
 
+# Jet2 (port/jet2) is fetched from upstream at the pinned commit, with the port's changes applied
+"$HERE/tools/jet2.sh" fetch
 python3 "$HERE/tools/stubs.py" "$HERE" > /dev/null
 
 # The game's code sees our headers only (port/include: the Xbox SDK's, port/include/vc7: a C++ library

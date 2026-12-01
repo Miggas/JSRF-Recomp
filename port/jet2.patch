@@ -1,0 +1,1025 @@
+diff --git a/src/CRI/adx_mwin.c b/src/CRI/adx_mwin.c
+index 82488e8..200e58e 100644
+--- a/src/CRI/adx_mwin.c
++++ b/src/CRI/adx_mwin.c
+@@ -65,0 +66,46 @@ void adxm_unlock(void);
++#ifdef JSRF_PORT
++/* port: on the Xbox the lock is "run at priority 15", one level and one saved priority for the
++   process: with one CPU only the holder runs. Here threads run at once on other cores, and a
++   priority-15 thread's 15 was saved and later restored on the main thread, where
++   wxCrsForceUnlock then spun forever waiting for its priority to drop (the freeze on loading a
++   game). The level and the priority to go back to are kept per thread. (A critical section as well
++   deadlocked: the server threads take the lock while the main thread suspends them.) */
++extern int __stdcall SetThreadPriority(HANDLE thread, int priority);
++extern int __stdcall GetThreadPriority(HANDLE thread);
++extern long __stdcall InterlockedIncrement(volatile long *v);
++extern long __stdcall InterlockedDecrement(volatile long *v);
++static __thread int adxm_port_level;
++static volatile long adxm_port_holders;   /* threads holding the lock: the safe thread runs while any does */
++static __thread int adxm_port_prio;
++
++/* how many times the calling thread holds the lock (wxCrsForceUnlock) */
++int adxm_port_held(void)
++{
++	return adxm_port_level;
++}
++
++void adxm_lock(void)
++{
++	if (adxm_port_level == 0) {
++		adxm_port_prio = GetThreadPriority((HANDLE)-2);
++		SetThreadPriority((HANDLE)-2, adxm_save_tprm.prio_lock);
++		adxm_cur_prio = adxm_port_prio;
++		if (InterlockedIncrement(&adxm_port_holders) == 1)
++			ResumeThread(adxm_safe_thrdhn);
++	}
++	adxm_port_level++;
++	adxm_lock_level++;
++}
++
++void adxm_unlock(void)
++{
++	if (adxm_port_level <= 0)
++		return;
++	adxm_lock_level--;
++	if (--adxm_port_level == 0) {
++		if (InterlockedDecrement(&adxm_port_holders) == 0)
++			SuspendThread(adxm_safe_thrdhn);
++		SetThreadPriority((HANDLE)-2, adxm_port_prio);
++	}
++}
++#else
+@@ -89,0 +136,2 @@ void adxm_unlock(void)
++#endif
++
+diff --git a/src/CRI/adx_tlk.c b/src/CRI/adx_tlk.c
+index 8a1b36c..996ba1e 100644
+--- a/src/CRI/adx_tlk.c
++++ b/src/CRI/adx_tlk.c
+@@ -104,0 +105,10 @@ void ADXT_Stop(ADXT adxt)
++#ifdef JSRF_PORT
++	{   /* port: diagnostic, who stops a playing player */
++		extern void port_log(const char *fmt, ...);
++		extern void * __stdcall GetModuleHandleA(const char *);
++		static Sint32 said;
++		if (adxt->stat >= 1 && said++ < 40)
++			port_log("adx: ADXT_Stop(%p) at stat %d from exe+%08lx\n", (void *)adxt, (int)adxt->stat,
++			         (unsigned long)((char *)__builtin_return_address(0) - (char *)GetModuleHandleA(0)));
++	}
++#endif
+diff --git a/src/CRI/adx_tsvr.c b/src/CRI/adx_tsvr.c
+index 2b44fc8..0f31d24 100644
+--- a/src/CRI/adx_tsvr.c
++++ b/src/CRI/adx_tsvr.c
+@@ -358,0 +359,17 @@ extern Sint32 ADXT_GetNumChan(ADXT adxt);
++#ifdef JSRF_PORT
++/* port: diagnostic, why the error check stops or replays a player */
++static void port_adxt_errchk(ADXT adxt, const char *why)
++{
++	extern void port_log(const char *fmt, ...);
++	static Sint32 said;
++	if (said++ >= 40) return;
++	port_log("adx: error check stops player %p (%s): stat %d decoder %ld file %ld svrfreq %ld edeccnt %d eshrtcnt %d"
++	         " ercode %d autorcvr %d pause %d input %ld\n", (void *)adxt, why, (int)adxt->stat,
++	         (long)(adxt->sjd ? ADXT_GetStat(adxt->sjd) : -1), (long)(adxt->stm ? ADXT_GetStat(adxt->stm) : -1),
++	         (long)adxt->svrfreq, (int)adxt->edeccnt, (int)adxt->eshrtcnt, (int)adxt->ercode, (int)adxt->autorcvr,
++	         (int)adxt->pause_flag, (long)(adxt->sji ? adxt->sji->vtbl->GetNumData(adxt->sji, 1) : -1));
++}
++#define PORT_WHY(w) port_adxt_errchk(adxt, w)
++#else
++#define PORT_WHY(w)
++#endif
+@@ -372,0 +390 @@ void ADXT_ExecErrChk(ADXT adxt)
++			PORT_WHY("decoder stuck");
+@@ -396,0 +415 @@ void ADXT_ExecErrChk(ADXT adxt)
++			PORT_WHY("input short");
+@@ -410,0 +430 @@ clear:
++		PORT_WHY("file error");
+diff --git a/src/CRI/cri_cvfs.c b/src/CRI/cri_cvfs.c
+index 5c7e2e5..7934784 100644
+--- a/src/CRI/cri_cvfs.c
++++ b/src/CRI/cri_cvfs.c
+@@ -62,0 +63,9 @@ extern int sprintf(char *, const char *, ...);
++#ifdef JSRF_PORT
++/* port: the devices call this as their error function (obj, message, code); the original passes the
++   message and code on as they are on the stack, so the user's function gets them. Here they are passed. */
++void cvFsCallUsrErrFn(void *p, const char *msg, Sint32 code)
++{
++	if (cvfs_errfn != 0)
++		cvfs_errfn(cvfs_errobj, msg, code);
++}
++#else
+@@ -67,0 +77 @@ void cvFsCallUsrErrFn(void *p)
++#endif
+diff --git a/src/CRI/cri_ext.h b/src/CRI/cri_ext.h
+index f67c0e7..f46f35c 100644
+--- a/src/CRI/cri_ext.h
++++ b/src/CRI/cri_ext.h
+@@ -12 +12 @@ extern void ADXCRS_Unlock(void);
+-extern void LSC_Destroy(void *lsc);
++extern void LSC_Destroy();   /* port: unprototyped, as the objects that define it take their own types */
+@@ -14 +14 @@ extern void ADXRNA_Destroy(ADXRNA rna);
+-extern void ADXSJD_Destroy(ADXSJD sjd);
++extern void ADXSJD_Destroy();   /* port: unprototyped */
+@@ -29 +29 @@ extern void cvFsFinish(void);
+-extern void mwRnaSetupSnd(Sint32 a, Sint32 b);
++extern void mwRnaSetupSnd();   /* port: unprototyped */
+diff --git a/src/CRI/lsc_err.c b/src/CRI/lsc_err.c
+index 775c3e2..febad58 100644
+--- a/src/CRI/lsc_err.c
++++ b/src/CRI/lsc_err.c
+@@ -0,0 +1 @@
++#include <stdarg.h>
+@@ -29,0 +31,8 @@ void LSC_CallErrFunc(const char *fmt, ...)
++#ifdef JSRF_PORT
++	{   /* port: a va_list (see svm.c) */
++		va_list ap;
++		va_start(ap, fmt);
++		vsprintf(lsc_err_msg, fmt, ap);
++		va_end(ap);
++	}
++#else
+@@ -30,0 +40 @@ void LSC_CallErrFunc(const char *fmt, ...)
++#endif
+diff --git a/src/CRI/mw_err.c b/src/CRI/mw_err.c
+index aac751d..09f7ac8 100644
+--- a/src/CRI/mw_err.c
++++ b/src/CRI/mw_err.c
+@@ -0,0 +1 @@
++#include <stdarg.h>
+@@ -36,0 +38,8 @@ void mwRnaErrCallFunc(const char *fmt, ...)
++#ifdef JSRF_PORT
++	{   /* port: a va_list (see svm.c) */
++		va_list ap;
++		va_start(ap, fmt);
++		vsprintf(mwg_rna_err_msg, fmt, ap);
++		va_end(ap);
++	}
++#else
+@@ -37,0 +47 @@ void mwRnaErrCallFunc(const char *fmt, ...)
++#endif
+diff --git a/src/CRI/mw_lock.c b/src/CRI/mw_lock.c
+index a752e68..383e06c 100644
+--- a/src/CRI/mw_lock.c
++++ b/src/CRI/mw_lock.c
+@@ -37,0 +38,14 @@ void wxCrsUnlock(void)
++#ifdef JSRF_PORT
++/* port: every hold of the calling thread released (adx_mwin.c keeps them per thread); the priority
++   it then has is no longer what says whether it holds the lock */
++extern int adxm_port_held(void);
++Sint32 wxCrsForceUnlock(void)
++{
++	Sint32 n = 0;
++	while (adxm_port_held() > 0) {
++		SVM_Unlock();
++		n++;
++	}
++	return n;
++}
++#else
+@@ -47,0 +62 @@ Sint32 wxCrsForceUnlock(void)
++#endif
+diff --git a/src/CRI/svm.c b/src/CRI/svm.c
+index 9964f40..e041ed6 100644
+--- a/src/CRI/svm.c
++++ b/src/CRI/svm.c
+@@ -0,0 +1 @@
++#include <stdarg.h>
+@@ -51,0 +53,13 @@ static char svm_itoa_buf[32] = {0};
++#ifdef JSRF_PORT
++/* port: CRI's errors in the log, 40 at most; a cache miss (the file is then opened directly) is not one */
++static void port_cri_err(const char *msg, void *from)
++{
++	extern void port_log(const char *fmt, ...);
++	extern char *strstr(const char *, const char *);
++	extern void * __stdcall GetModuleHandleA(const char *);
++	static int said;
++	if (strstr(msg, "is not in cache") || said++ >= 40) return;
++	port_log("cri: %s (from exe+%08lx)\n", msg, (unsigned long)((char *)from - (char *)GetModuleHandleA(0)));
++}
++#endif
++
+@@ -83,0 +98,8 @@ void SVM_CallErr(const char *fmt, ...)
++#ifdef JSRF_PORT
++	{   /* port: a va_list (the arguments' address taken from fmt's is not one with clang) */
++		va_list ap;
++		va_start(ap, fmt);
++		vsprintf(svmerr_msg, fmt, ap);
++		va_end(ap);
++	}
++#else
+@@ -84,0 +107,4 @@ void SVM_CallErr(const char *fmt, ...)
++#endif
++#ifdef JSRF_PORT
++	port_cri_err(svmerr_msg, __builtin_return_address(0));   /* port: CRI's errors in the log */
++#endif
+@@ -93,0 +120,3 @@ void SVM_CallErr1(const char *msg)
++#ifdef JSRF_PORT
++	port_cri_err(svmerr_msg, __builtin_return_address(0));   /* port: CRI's errors in the log */
++#endif
+diff --git a/src/CRI/wxci.c b/src/CRI/wxci.c
+index b694a6f..f5d1f11 100644
+--- a/src/CRI/wxci.c
++++ b/src/CRI/wxci.c
+@@ -436,0 +437,10 @@ Sint32 wxci_start_trans(WXCI *h)
++#ifdef JSRF_PORT
++		if (r == 0) {   /* port: a refused read is otherwise silent */
++			extern void port_log(const char *fmt, ...);
++			extern Uint32 __stdcall GetLastError(void);
++			static int said;
++			if (said++ < 8)
++				port_log("cri: read of %ld bytes at %ld into %p from '%s' refused (error %lu)\n", (long)h->len,
++				         (long)h->off, h->buf, h->name, (unsigned long)GetLastError());
++		}
++#endif
+diff --git a/src/JSRF/Actor/CSysPortalManager.cpp b/src/JSRF/Actor/CSysPortalManager.cpp
+index 6a96ea4..cdbf827 100644
+--- a/src/JSRF/Actor/CSysPortalManager.cpp
++++ b/src/JSRF/Actor/CSysPortalManager.cpp
+@@ -125,0 +126,3 @@ void showCharacterJoinMessage(int character, int controller) {
++#ifdef JSRF_PORT
++extern "C" void port_log(const char *fmt, ...);
++#endif
+@@ -126,0 +130,5 @@ void ShowProblemWithDisc() {
++#ifdef JSRF_PORT
++	// port: who stopped the game (the PDB names the caller)
++	{ static int said; if (said++ < 4) port_log("disc problem reported, from exe+%08lx\n",
++		(unsigned long)((DWORD)__builtin_return_address(0) - (DWORD)GetModuleHandleA(NULL))); }
++#endif
+diff --git a/src/JSRF/Actor/ThrownPickup.cpp b/src/JSRF/Actor/ThrownPickup.cpp
+index b176df6..d023526 100644
+--- a/src/JSRF/Actor/ThrownPickup.cpp
++++ b/src/JSRF/Actor/ThrownPickup.cpp
+@@ -12,0 +13 @@ and the function that throws two of them.
++#ifndef JSRF_PORT
+@@ -13,0 +15 @@ void __fastcall PopMatrix() throw();
++#endif
+diff --git a/src/JSRF/Effect/CLightingAction.cpp b/src/JSRF/Effect/CLightingAction.cpp
+index 711d0f0..4b4cdc9 100644
+--- a/src/JSRF/Effect/CLightingAction.cpp
++++ b/src/JSRF/Effect/CLightingAction.cpp
+@@ -64 +64,4 @@ void CLightingAction::DrawListDefault(unsigned phase) {
+-inline void CLightingAction::setColour(D3DCOLOR col) {
++#ifndef JSRF_PORT
++inline
++#endif
++void CLightingAction::setColour(D3DCOLOR col) {   // port: not inline, another unit calls it
+diff --git a/src/JSRF/Effect/EffectTables.cpp b/src/JSRF/Effect/EffectTables.cpp
+index de68c99..747e38b 100644
+--- a/src/JSRF/Effect/EffectTables.cpp
++++ b/src/JSRF/Effect/EffectTables.cpp
+@@ -276,4 +276,3 @@ EffectFileState g_effectFileStates[25] = { 0 };
+-EffectRecordList g_effectSharedRecords[25] = { 0 };
+-
+-// Address: 0x00231028
+-BYTE g_effectScratch_MAYBE[0x380] = { 0 };
++// One list per record id (the lists name ids up to 0x88), running up to g_effectPathBuffer at
++// 0x2313A8; the start-up clear covers only the first 25.
++EffectRecordList g_effectSharedRecords[137] = { 0 };
+diff --git a/src/JSRF/Effect/EffectView.hpp b/src/JSRF/Effect/EffectView.hpp
+index 30ed78c..58c47e8 100644
+--- a/src/JSRF/Effect/EffectView.hpp
++++ b/src/JSRF/Effect/EffectView.hpp
+@@ -51 +51 @@ extern EffectFileState g_effectFileStates[25];
+-extern EffectRecordList g_effectSharedRecords[25];
++extern EffectRecordList g_effectSharedRecords[137];
+diff --git a/src/JSRF/Event/Action.hpp b/src/JSRF/Event/Action.hpp
+index be978dc..f34b465 100644
+--- a/src/JSRF/Event/Action.hpp
++++ b/src/JSRF/Event/Action.hpp
+@@ -28,0 +29,3 @@ enum eACTID {
++#ifdef JSRF_PORT
++	eACTID_NOTINDEXED                      = -1,         // port: -1 as VC7 had it, so the enum is signed (clang makes an enum with no negative value unsigned, and the 0 <= id tests always pass)
++#else
+@@ -29,0 +33 @@ enum eACTID {
++#endif
+diff --git a/src/JSRF/Event/EventPlayerTypes.hpp b/src/JSRF/Event/EventPlayerTypes.hpp
+index addf3f7..7f344d8 100644
+--- a/src/JSRF/Event/EventPlayerTypes.hpp
++++ b/src/JSRF/Event/EventPlayerTypes.hpp
+@@ -173,0 +174,5 @@ struct EventResourceObject {
++#ifdef JSRF_PORT
++	// port: the object is a Progress, whose virtual destructor takes two slots with clang's (Itanium)
++	// vtables and one with VC7's; the extra slot keeps the later ones in place
++	virtual void PortSecondDestructorSlot() = 0;
++#endif
+diff --git a/src/JSRF/Files/FileManager.cpp b/src/JSRF/Files/FileManager.cpp
+index 4d57286..a1b785a 100644
+--- a/src/JSRF/Files/FileManager.cpp
++++ b/src/JSRF/Files/FileManager.cpp
+@@ -489 +489 @@ BOOL FileManager::readMarkPressOrTex() {
+-		DWORD tag = g_SaveData.GetSelectedTag(this->tagGangOrPlayer, (eTAGTYPE)this->tagSize, this->multiplayer);
++		DWORD tag; tag = g_SaveData.GetSelectedTag(this->tagGangOrPlayer, (eTAGTYPE)this->tagSize, this->multiplayer);   // port: a goto jumps past it (VC7 allowed that)
+diff --git a/src/JSRF/Files/PlayerFileLoaders.cpp b/src/JSRF/Files/PlayerFileLoaders.cpp
+index 7b3b35e..cb1a6fb 100644
+--- a/src/JSRF/Files/PlayerFileLoaders.cpp
++++ b/src/JSRF/Files/PlayerFileLoaders.cpp
+@@ -837 +837,2 @@ void FileManager::freeCurrentPlayer(UINT id) {
+-		for (UINT i = 0; i < self->pendingCharacter->textureCount; i++) {
++		UINT i;   // port: VC7 kept a for loop's variable after the loop
++		for (i = 0; i < self->pendingCharacter->textureCount; i++) {
+diff --git a/src/JSRF/Hud/CMessageWindowManager.cpp b/src/JSRF/Hud/CMessageWindowManager.cpp
+index a818c64..7e63828 100644
+--- a/src/JSRF/Hud/CMessageWindowManager.cpp
++++ b/src/JSRF/Hud/CMessageWindowManager.cpp
+@@ -349 +349,4 @@ void CMessageWindowManager::ShowKindMessage(int kind, int iconCharacter, UINT ch
+-inline UINT printableStrLen(char * text) {
++#ifndef JSRF_PORT
++inline
++#endif
++UINT printableStrLen(char * text) {   // port: not inline, another unit calls it
+diff --git a/src/JSRF/Hud/CTextRenderer.cpp b/src/JSRF/Hud/CTextRenderer.cpp
+index bea41ac..2b2e896 100644
+--- a/src/JSRF/Hud/CTextRenderer.cpp
++++ b/src/JSRF/Hud/CTextRenderer.cpp
+@@ -503 +503,4 @@ int CTextRenderer::FindGlyphInRange(int kind, WORD code) {
+-inline int CTextRenderer::FindGlyphAbove(WORD code) {
++#ifndef JSRF_PORT
++inline
++#endif
++int CTextRenderer::FindGlyphAbove(WORD code) {   // port: not inline, another unit calls it
+diff --git a/src/JSRF/Input/PadHost.cpp b/src/JSRF/Input/PadHost.cpp
+index 93aa2a3..0e95b8b 100644
+--- a/src/JSRF/Input/PadHost.cpp
++++ b/src/JSRF/Input/PadHost.cpp
+@@ -116,0 +117,16 @@ int g_controllerReconnected_MAYBE = 0;
++#ifdef JSRF_PORT
++// port: the game reads g_inputs[4] as the active controller's entry (a player's controller 4 means
++// "the active one"): in the image that is g_activeControllerInput_MAYBE, right after the array.
++// Defined as separate variables, g_inputs[4] was whatever the compiler put next, and its
++// `connected` read 0: the game paused with "controller disconnected" whenever the player stood
++// still (state 0). One block with both names, as in the image.
++static_assert(sizeof(Inputs) == 0x40, "Inputs is 0x40 bytes");
++__asm__(".data\n"
++        "\t.balign 16\n"
++        "\t.globl _g_inputs\n"
++        "_g_inputs:\n"
++        "\t.space 5 * 0x40\n"
++        "\t.globl _g_activeControllerInput_MAYBE\n"
++        "\t.set _g_activeControllerInput_MAYBE, _g_inputs + 4 * 0x40\n"
++        "\t.text\n");
++#else
+@@ -121,0 +138 @@ Inputs g_activeControllerInput_MAYBE = { 0 };
++#endif
+diff --git a/src/JSRF/Menu/VersusTagSaves.cpp b/src/JSRF/Menu/VersusTagSaves.cpp
+index 7244552..74d76bb 100644
+--- a/src/JSRF/Menu/VersusTagSaves.cpp
++++ b/src/JSRF/Menu/VersusTagSaves.cpp
+@@ -59 +59,4 @@ void CVersusTagSelect::DrawTagNumber(int player) {
+-inline int CVersusTagSelect::TagSetOffset_MAYBE() {
++#ifndef JSRF_PORT
++inline
++#endif
++int CVersusTagSelect::TagSetOffset_MAYBE() {   // port: not inline, another unit calls it
+diff --git a/src/JSRF/Mission/CMission.cpp b/src/JSRF/Mission/CMission.cpp
+index 2542120..d4f0ef1 100644
+--- a/src/JSRF/Mission/CMission.cpp
++++ b/src/JSRF/Mission/CMission.cpp
+@@ -5471 +5471 @@ static __forceinline void ResolveCmdList(MissionBinLayout * bin, OffCnt & header
+-	if (header.offset.p > 0) {
++	if ((UINT)header.offset.p > 0) {   // port: an unsigned compare, as VC7 made it
+diff --git a/src/JSRF/Mission/ObjectiveGroup.cpp b/src/JSRF/Mission/ObjectiveGroup.cpp
+index 1c2565e..270b13c 100644
+--- a/src/JSRF/Mission/ObjectiveGroup.cpp
++++ b/src/JSRF/Mission/ObjectiveGroup.cpp
+@@ -73 +73,4 @@ void __cdecl MakeObjectiveGroup(CFlock * owner, ObjectiveGroupRecord * record) {
+-inline void CMemberDrawer::DrawEvent_MAYBE(unsigned phase) {
++#ifndef JSRF_PORT
++inline
++#endif
++void CMemberDrawer::DrawEvent_MAYBE(unsigned phase) {   // port: not inline, as the vtable is made in another unit
+diff --git a/src/JSRF/Musashi.cpp b/src/JSRF/Musashi.cpp
+index 0f557b8..29b8222 100644
+--- a/src/JSRF/Musashi.cpp
++++ b/src/JSRF/Musashi.cpp
+@@ -22,0 +23,8 @@ extern CQuadBatch * g_quadBatch;
++// port: start-up steps logged (diagnostics of the native port; nothing in the original build)
++#ifdef JSRF_PORT
++extern "C" void port_log(const char * fmt, ...);
++#define PORT_TRACE(step, hr) port_log("start-up: %s %08lx\n", step, (unsigned long)(hr))
++#else
++#define PORT_TRACE(step, hr) ((void)0)
++#endif
++
+@@ -82 +90,2 @@ int CMusashi::Init(UINT * instance, UINT window) {
+-		if (res >= 0 && (ret = this->CreateControllerManager()) >= 0) {
++		PORT_TRACE("MGameGL_Initialize", res);
++		if (res >= 0 && (ret = this->CreateControllerManager(), PORT_TRACE("CreateControllerManager", ret), ret) >= 0) {
+@@ -83,0 +93 @@ int CMusashi::Init(UINT * instance, UINT window) {
++			PORT_TRACE("CreateFont", res);
+@@ -86,2 +96,2 @@ int CMusashi::Init(UINT * instance, UINT window) {
+-				&& (res = CreateDrawFactory(g_pMGameGLInterface, &g_drawFactory)) >= 0
+-				&& (res = g_drawFactory->createChild(0x10, 0, &g_quadBatch)) >= 0) {
++				&& (res = CreateDrawFactory(g_pMGameGLInterface, &g_drawFactory), PORT_TRACE("CreateDrawFactory", res), res) >= 0
++				&& (res = g_drawFactory->createChild(0x10, 0, &g_quadBatch), PORT_TRACE("createChild", res), res) >= 0) {
+@@ -100,0 +111,4 @@ int CMusashi::Init(UINT * instance, UINT window) {
++#ifdef JSRF_PORT
++	// port: the original goes on with no graphics object when start-up fails; stop here instead
++	if (g_pMGameGLInterface == NULL) return res < 0 ? res : 0x80004005;
++#endif
+@@ -105 +119,2 @@ int CMusashi::Init(UINT * instance, UINT window) {
+-		if (res >= 0 && (res = StartADX()) >= 0
++		PORT_TRACE("CreateSoundSystem", res);
++		if (res >= 0 && (res = StartADX(), PORT_TRACE("StartADX", res), res) >= 0
+diff --git a/src/JSRF/Musashi.hpp b/src/JSRF/Musashi.hpp
+index 8a0d4b2..48947a8 100644
+--- a/src/JSRF/Musashi.hpp
++++ b/src/JSRF/Musashi.hpp
+@@ -111,0 +112,5 @@ struct CParticleMesh {
++#ifdef JSRF_PORT
++	// port: the object is a Progress, whose virtual destructor takes two slots with clang's (Itanium)
++	// vtables and one with VC7's; the extra slot keeps the later ones in place
++	virtual void PortSecondDestructorSlot();
++#endif
+diff --git a/src/JSRF/Player/PlayerHelpers.cpp b/src/JSRF/Player/PlayerHelpers.cpp
+index 9934f8a..2ee7984 100644
+--- a/src/JSRF/Player/PlayerHelpers.cpp
++++ b/src/JSRF/Player/PlayerHelpers.cpp
+@@ -2144 +2144,4 @@ UINT CPlayer::ParentNodeFlags() {
+-inline int CPlayer::Pitch(D3DVECTOR * v) {
++#ifndef JSRF_PORT
++inline
++#endif
++int CPlayer::Pitch(D3DVECTOR * v) {   // port: not inline, another unit calls it
+@@ -2150 +2153,4 @@ inline int CPlayer::Pitch(D3DVECTOR * v) {
+-inline int CPlayer::Roll(D3DVECTOR * v) {
++#ifndef JSRF_PORT
++inline
++#endif
++int CPlayer::Roll(D3DVECTOR * v) {   // port: not inline, another unit calls it
+@@ -2255 +2261,4 @@ void CPlayer::PathNormalIndex(D3DVECTOR * out, GrindPathNode * points, int index
+-inline int CPlayer::Yaw(D3DVECTOR * v) {
++#ifndef JSRF_PORT
++inline
++#endif
++int CPlayer::Yaw(D3DVECTOR * v) {   // port: not inline, another unit calls it
+@@ -2261 +2270,4 @@ inline int CPlayer::Yaw(D3DVECTOR * v) {
+-inline int CPlayer::Elevation(D3DVECTOR * v) {
++#ifndef JSRF_PORT
++inline
++#endif
++int CPlayer::Elevation(D3DVECTOR * v) {   // port: not inline, another unit calls it
+@@ -2403 +2415,4 @@ BOOL CPlayer::MoveStateInSomeRange() {
+-inline BOOL CPlayer::movementStateInSomeRange() {
++#ifndef JSRF_PORT
++inline
++#endif
++BOOL CPlayer::movementStateInSomeRange() {   // port: not inline, another unit calls it
+@@ -2521 +2536,4 @@ int CPlayer::TargetDirectionClass(D3DVECTOR * from, D3DVECTOR * target, int angl
+-inline float CPlayer::StickMagnitude() {
++#ifndef JSRF_PORT
++inline
++#endif
++float CPlayer::StickMagnitude() {   // port: not inline, another unit calls it
+@@ -2531 +2549,4 @@ inline float CPlayer::StickMagnitude() {
+-inline UINT CPlayer::StickAngle() {
++#ifndef JSRF_PORT
++inline
++#endif
++UINT CPlayer::StickAngle() {   // port: not inline, another unit calls it
+@@ -2541 +2562,4 @@ inline UINT CPlayer::StickAngle() {
+-inline UINT CPlayer::getInputMask_MAYBE() {
++#ifndef JSRF_PORT
++inline
++#endif
++UINT CPlayer::getInputMask_MAYBE() {   // port: not inline, another unit calls it
+@@ -2693 +2717,4 @@ BOOL CPlayer::cansGreaterOrEqual(int n) {
+-inline int CPlayer::CountSetEntries() {
++#ifndef JSRF_PORT
++inline
++#endif
++int CPlayer::CountSetEntries() {   // port: not inline, another unit calls it
+diff --git a/src/JSRF/Player/PlayerMethodsTwo.cpp b/src/JSRF/Player/PlayerMethodsTwo.cpp
+index 3d4c1ca..a3872ae 100644
+--- a/src/JSRF/Player/PlayerMethodsTwo.cpp
++++ b/src/JSRF/Player/PlayerMethodsTwo.cpp
+@@ -220,2 +220,2 @@ BOOL CPlayer::FindRail(D3DVECTOR * point, D3DVECTOR * from, BOOL railMode_MAYBE)
+-	BOOL found = FALSE;
+-	float best = 100.0f;
++	BOOL found; found = FALSE;   // port: a goto jumps past it (VC7 allowed that)
++	float best; best = 100.0f;   // port: a goto jumps past it (VC7 allowed that)
+@@ -293,2 +293,2 @@ BOOL CPlayer::FindWall(D3DVECTOR * point, D3DVECTOR * from) {
+-	BOOL found = FALSE;
+-	float best = 100.0f;
++	BOOL found; found = FALSE;   // port: a goto jumps past it (VC7 allowed that)
++	float best; best = 100.0f;   // port: a goto jumps past it (VC7 allowed that)
+@@ -2152,2 +2152,2 @@ BOOL CPlayer::FindRailAhead(D3DVECTOR * point, int unused, D3DVECTOR * from) {
+-	BOOL found = FALSE;
+-	float best = 100.0f;
++	BOOL found; found = FALSE;   // port: a goto jumps past it (VC7 allowed that)
++	float best; best = 100.0f;   // port: a goto jumps past it (VC7 allowed that)
+diff --git a/src/JSRF/Player/PlayerPartSettings.cpp b/src/JSRF/Player/PlayerPartSettings.cpp
+index 9a67573..4b90a77 100644
+--- a/src/JSRF/Player/PlayerPartSettings.cpp
++++ b/src/JSRF/Player/PlayerPartSettings.cpp
+@@ -243 +243 @@ int CPlayer::useItem(int fromButton) {
+-	int c04 = this->vsItemPicture;
++	int c04; c04 = this->vsItemPicture;   // port: a goto jumps past it (VC7 allowed that)
+diff --git a/src/JSRF/Sound/CSoundSources.cpp b/src/JSRF/Sound/CSoundSources.cpp
+index f9a1f24..f31abba 100644
+--- a/src/JSRF/Sound/CSoundSources.cpp
++++ b/src/JSRF/Sound/CSoundSources.cpp
+@@ -70,2 +70,2 @@ void CSoundSources::Exec0Default() {
+-			float distance = this->distances[0];
+-			SoundSource * source = &this->sources[this->order[0]];
++			float distance; distance = this->distances[0];   // port: a goto jumps past it (VC7 allowed that)
++			SoundSource * source; source = &this->sources[this->order[0]];   // port: a goto jumps past it (VC7 allowed that)
+diff --git a/src/JSRF/Sound/CTrtADXStreamManagerXbox.cpp b/src/JSRF/Sound/CTrtADXStreamManagerXbox.cpp
+index fc444ac..03a580f 100644
+--- a/src/JSRF/Sound/CTrtADXStreamManagerXbox.cpp
++++ b/src/JSRF/Sound/CTrtADXStreamManagerXbox.cpp
+@@ -679,0 +680,3 @@ void CTrtADXStreamManagerXbox::UpdateStreamStates() {
++#ifdef JSRF_PORT
++extern "C" void port_log(const char *fmt, ...);
++#endif
+@@ -697,0 +701,3 @@ void CTrtADXStreamManagerXbox::Exec0Default() {
++#ifdef JSRF_PORT
++			{ static int said; if (said++ < 4) port_log("adx: stream %d error %ld\n", 4 - n, (long)err); }
++#endif
+diff --git a/src/JSRF/Stage/CPointRegistry.cpp b/src/JSRF/Stage/CPointRegistry.cpp
+index 9c3aee4..ccff10c 100644
+--- a/src/JSRF/Stage/CPointRegistry.cpp
++++ b/src/JSRF/Stage/CPointRegistry.cpp
+@@ -97 +97,4 @@ void CPointRegistry::SetPointPosition(int id, D3DVECTOR * position) {
+-inline RegisteredPoint * CPointRegistry::FindPoint(int id) {
++#ifndef JSRF_PORT
++inline
++#endif
++RegisteredPoint * CPointRegistry::FindPoint(int id) {   // port: not inline, another unit calls it
+diff --git a/src/JSRF/Stage/CStageObjectSet.cpp b/src/JSRF/Stage/CStageObjectSet.cpp
+index 3a88237..6a6976a 100644
+--- a/src/JSRF/Stage/CStageObjectSet.cpp
++++ b/src/JSRF/Stage/CStageObjectSet.cpp
+@@ -248 +248,2 @@ CStageObjectSet::CStageObjectSet(CActBase * lpParent, eACTID ActID, eACTFLAG Fla
+-						for (int k = 0; k < 16; k++) {
++						int k;   // port: VC7 kept a for loop's variable after the loop
++						for (k = 0; k < 16; k++) {
+diff --git a/src/JSRF/Stage/CSysTagManager.cpp b/src/JSRF/Stage/CSysTagManager.cpp
+index f4cbd06..96ff0c9 100644
+--- a/src/JSRF/Stage/CSysTagManager.cpp
++++ b/src/JSRF/Stage/CSysTagManager.cpp
+@@ -207 +207,4 @@ void CSysTagManager::SetTagActive(UINT id, BOOL active) {
+-inline BOOL CSysTagManager::IsTagActive(UINT id) {
++#ifndef JSRF_PORT
++inline
++#endif
++BOOL CSysTagManager::IsTagActive(UINT id) {   // port: not inline, another unit calls it
+@@ -240 +243,4 @@ void CSysTagManager::AddTagQuery(TagQuery * query) {
+-inline CSysTagManagerChild * CSysTagManager::FindTag(UINT id) {
++#ifndef JSRF_PORT
++inline
++#endif
++CSysTagManagerChild * CSysTagManager::FindTag(UINT id) {   // port: not inline, another unit calls it
+diff --git a/src/JSRF/Stage/FallingStageObjectsExec.cpp b/src/JSRF/Stage/FallingStageObjectsExec.cpp
+index 9183f29..2d8de9e 100644
+--- a/src/JSRF/Stage/FallingStageObjectsExec.cpp
++++ b/src/JSRF/Stage/FallingStageObjectsExec.cpp
+@@ -651,0 +652,3 @@ inline void CFallingStageObjects::DrawListUncoveredPause(unsigned phase) {
++#ifdef JSRF_PORT
++__declspec(align(16))   // port: a curve's keys must be 16-byte aligned (CurveBase::InitKeys)
++#endif
+diff --git a/src/JSRF/data_00215790.cpp b/src/JSRF/data_00215790.cpp
+index 241c5d9..8f9ef45 100644
+--- a/src/JSRF/data_00215790.cpp
++++ b/src/JSRF/data_00215790.cpp
+@@ -14,0 +15,3 @@ extern PlayerStats defaultStats_MAYBE;
++#ifdef JSRF_PORT
++__declspec(align(16))   // port: the curve tables inside it (+0x1E0, +0x2B0) must be 16-byte aligned, as at 0x00215790
++#endif
+diff --git a/src/MUSASHI/CEventGroup.cpp b/src/MUSASHI/CEventGroup.cpp
+index 32d26e0..7b76e64 100644
+--- a/src/MUSASHI/CEventGroup.cpp
++++ b/src/MUSASHI/CEventGroup.cpp
+@@ -239 +239 @@ HRESULT __stdcall CEventGroup::MakeEvent(void * attributes, BOOL manualReset, BO
+-		this->event = CreateEventA(attributes, manualReset, initialState, eventName);
++		this->event = CreateEventA((LPSECURITY_ATTRIBUTES)attributes, manualReset, initialState, eventName);
+diff --git a/src/MUSASHI/CInputManager.cpp b/src/MUSASHI/CInputManager.cpp
+index d39daed..3e870d5 100644
+--- a/src/MUSASHI/CInputManager.cpp
++++ b/src/MUSASHI/CInputManager.cpp
+@@ -105,0 +106,8 @@ HRESULT __stdcall CInputManager::CreateController(void * entry, DWORD * out) {
++// port: steps logged (diagnostics of the native port; nothing in the original build)
++#ifdef JSRF_PORT
++extern "C" void port_log(const char * fmt, ...);
++#define PORT_TRACE(step, hr) do { static int n_; if (n_ < 3) { n_++; port_log("input: %s %08lx\n", step, (unsigned long)(hr)); } } while (0)
++#else
++#define PORT_TRACE(step, hr) ((void)0)
++#endif
++
+@@ -749,0 +758 @@ HRESULT __stdcall CInputManager::EnumerateDevices() {
++		PORT_TRACE("EnumDevices", hr);
+@@ -859,0 +869 @@ HRESULT __stdcall CInputManager::PollDevices(UINT * deviceCount, UINT * objectCo
++		PORT_TRACE("ReadDevices", hr);
+@@ -861,0 +872 @@ HRESULT __stdcall CInputManager::PollDevices(UINT * deviceCount, UINT * objectCo
++			PORT_TRACE("ReadObjects", hr);
+@@ -863,0 +875 @@ HRESULT __stdcall CInputManager::PollDevices(UINT * deviceCount, UINT * objectCo
++				PORT_TRACE("Update", hr);
+diff --git a/src/MUSASHI/GraphicsInitialize.cpp b/src/MUSASHI/GraphicsInitialize.cpp
+index f9ffe5b..36fa6c3 100644
+--- a/src/MUSASHI/GraphicsInitialize.cpp
++++ b/src/MUSASHI/GraphicsInitialize.cpp
+@@ -537,0 +538,8 @@ DWORD __stdcall CMGameGL::getManyThings(UINT type, void * outOrIndex) {
++// port: each step of the start-up in the log
++#ifdef JSRF_PORT
++extern "C" void port_log(const char *fmt, ...);
++#define PORT_GL_STEP(step, v) port_log("graphics: %s %08lx\n", step, (unsigned long)(v))
++#else
++#define PORT_GL_STEP(step, v) ((void)0)
++#endif
++
+@@ -548,0 +557 @@ HRESULT __stdcall CMGameGL::Initialize(MGLCLASS * params) {
++			PORT_GL_STEP("InitializeLibraries", result);
+@@ -553,0 +563 @@ HRESULT __stdcall CMGameGL::Initialize(MGLCLASS * params) {
++			PORT_GL_STEP("FindDisplayFormat", this->backBufferFormat);
+@@ -555,0 +566 @@ HRESULT __stdcall CMGameGL::Initialize(MGLCLASS * params) {
++			PORT_GL_STEP("FindDepthFormat", this->depthStencilFormat);
+@@ -557,0 +569 @@ HRESULT __stdcall CMGameGL::Initialize(MGLCLASS * params) {
++			PORT_GL_STEP("AllocTextureArrays", result);
+@@ -559,0 +572 @@ HRESULT __stdcall CMGameGL::Initialize(MGLCLASS * params) {
++			PORT_GL_STEP("AllocMaterials", result);
+@@ -561,0 +575 @@ HRESULT __stdcall CMGameGL::Initialize(MGLCLASS * params) {
++			PORT_GL_STEP("CreateOrResetDevice", result);
+@@ -563,0 +578 @@ HRESULT __stdcall CMGameGL::Initialize(MGLCLASS * params) {
++			PORT_GL_STEP("AllocResourceTable", result);
+@@ -565,0 +581 @@ HRESULT __stdcall CMGameGL::Initialize(MGLCLASS * params) {
++			PORT_GL_STEP("SetDefaultState", result);
+diff --git a/src/MUSASHI/InputEntryPoints.cpp b/src/MUSASHI/InputEntryPoints.cpp
+index c97f1e6..7ab72da 100644
+--- a/src/MUSASHI/InputEntryPoints.cpp
++++ b/src/MUSASHI/InputEntryPoints.cpp
+@@ -117,0 +118,7 @@ LONG g_inputFactoryLocks = 0;
++// port: SDL2's DirectInput joystick code defines the same GUIDs; one copy is kept
++#ifdef JSRF_PORT
++#define PORT_SELECTANY __declspec(selectany)
++#else
++#define PORT_SELECTANY
++#endif
++
+@@ -122 +129 @@ extern const IID GUID_Spring;
+-const IID GUID_Spring = { 0x13541c27, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
++PORT_SELECTANY const IID GUID_Spring = { 0x13541c27, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
+@@ -126 +133 @@ extern const IID GUID_SawtoothDown;
+-const IID GUID_SawtoothDown = { 0x13541c26, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
++PORT_SELECTANY const IID GUID_SawtoothDown = { 0x13541c26, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
+@@ -130 +137 @@ extern const IID GUID_SawtoothUp;
+-const IID GUID_SawtoothUp = { 0x13541c25, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
++PORT_SELECTANY const IID GUID_SawtoothUp = { 0x13541c25, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
+@@ -134 +141 @@ extern const IID GUID_Triangle;
+-const IID GUID_Triangle = { 0x13541c24, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
++PORT_SELECTANY const IID GUID_Triangle = { 0x13541c24, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
+@@ -138 +145 @@ extern const IID GUID_RampForce;
+-const IID GUID_RampForce = { 0x13541c21, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
++PORT_SELECTANY const IID GUID_RampForce = { 0x13541c21, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
+@@ -142 +149 @@ extern const IID GUID_ConstantForce;
+-const IID GUID_ConstantForce = { 0x13541c20, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
++PORT_SELECTANY const IID GUID_ConstantForce = { 0x13541c20, 0x8e33, 0x11d0, { 0x9a, 0xd0, 0x0, 0xa0, 0xc9, 0xa0, 0x6e, 0x35 } };
+@@ -146 +153 @@ extern const IID GUID_Button;
+-const IID GUID_Button = { 0xa36d02f0, 0xc9f3, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
++PORT_SELECTANY const IID GUID_Button = { 0xa36d02f0, 0xc9f3, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
+@@ -150 +157 @@ extern const IID GUID_Slider;
+-const IID GUID_Slider = { 0xa36d02e4, 0xc9f3, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
++PORT_SELECTANY const IID GUID_Slider = { 0xa36d02e4, 0xc9f3, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
+@@ -154 +161 @@ extern const IID GUID_YAxis;
+-const IID GUID_YAxis = { 0xa36d02e1, 0xc9f3, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
++PORT_SELECTANY const IID GUID_YAxis = { 0xa36d02e1, 0xc9f3, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
+@@ -158 +165 @@ extern const IID GUID_XAxis;
+-const IID GUID_XAxis = { 0xa36d02e0, 0xc9f3, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
++PORT_SELECTANY const IID GUID_XAxis = { 0xa36d02e0, 0xc9f3, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00 } };
+@@ -162 +169 @@ extern const IID IID_IDirectInputDevice8;
+-const IID IID_IDirectInputDevice8 = { 0x54d41080, 0xdc15, 0x4833, { 0xa4, 0x1b, 0x74, 0x8f, 0x73, 0xa3, 0x81, 0x79 } };
++PORT_SELECTANY const IID IID_IDirectInputDevice8 = { 0x54d41080, 0xdc15, 0x4833, { 0xa4, 0x1b, 0x74, 0x8f, 0x73, 0xa3, 0x81, 0x79 } };
+@@ -166 +173 @@ extern const IID IID_IDirectInput8;
+-const IID IID_IDirectInput8 = { 0xbf798030, 0x483a, 0x4da2, { 0xaa, 0x99, 0x5d, 0x64, 0xed, 0x36, 0x97, 0x0 } };
++PORT_SELECTANY const IID IID_IDirectInput8 = { 0xbf798030, 0x483a, 0x4da2, { 0xaa, 0x99, 0x5d, 0x64, 0xed, 0x36, 0x97, 0x0 } };
+@@ -170 +177 @@ extern const IID CLSID_DirectInput8;
+-const IID CLSID_DirectInput8 = { 0x25e609e4, 0xb259, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x0, 0x0 } };
++PORT_SELECTANY const IID CLSID_DirectInput8 = { 0x25e609e4, 0xb259, 0x11cf, { 0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x0, 0x0 } };
+diff --git a/src/MUSASHI/InputManager.cpp b/src/MUSASHI/InputManager.cpp
+index 6e7aad4..9937f1e 100644
+--- a/src/MUSASHI/InputManager.cpp
++++ b/src/MUSASHI/InputManager.cpp
+@@ -89,0 +90,8 @@ HRESULT __stdcall CreateClassInstance(const IID * clsid, IUnknown * outer, DWORD
++// port: steps logged (diagnostics of the native port; nothing in the original build)
++#ifdef JSRF_PORT
++extern "C" void port_log(const char * fmt, ...);
++#define PORT_TRACE(step, hr) do { static int n_; if (n_ < 3) { n_++; port_log("input: %s %08lx\n", step, (unsigned long)(hr)); } } while (0)
++#else
++#define PORT_TRACE(step, hr) ((void)0)
++#endif
++
+@@ -97,0 +106 @@ HRESULT __stdcall CreateInputManager(DWORD instance, DWORD window, DWORD unused,
++		PORT_TRACE("CreateClassInstance", hr);
+@@ -99,0 +109 @@ HRESULT __stdcall CreateInputManager(DWORD instance, DWORD window, DWORD unused,
++			PORT_TRACE("Initialize", hr);
+@@ -101,0 +112 @@ HRESULT __stdcall CreateInputManager(DWORD instance, DWORD window, DWORD unused,
++				PORT_TRACE("PollDevices", hr);
+diff --git a/src/MUSASHI/MGameGL.cpp b/src/MUSASHI/MGameGL.cpp
+index 99e616c..117fea6 100644
+--- a/src/MUSASHI/MGameGL.cpp
++++ b/src/MUSASHI/MGameGL.cpp
+@@ -738,0 +739,14 @@ float * __fastcall MultiplyForShader(float * a, float * b) {
++#ifdef JSRF_PORT
++	// port: the same products in C (the asm takes the address of the global with "offset")
++	float * out = g_shaderProduct;
++	for (int r = 0; r < 4; r++) {
++		out[r]      = b[4 * r]     * a[0];
++		out[4 + r]  = b[4 * r + 1] * a[5];
++		out[8 + r]  = b[4 * r + 2] * a[10];
++		out[12 + r] = b[4 * r + 2] * a[11];
++	}
++	out[3] += a[12];
++	out[7] += a[13];
++	out[11] += a[14];
++	return out;
++#else
+@@ -794,0 +809 @@ __asm {
++#endif
+diff --git a/src/MUSASHI/MMath.cpp b/src/MUSASHI/MMath.cpp
+index 05ac240..30f2859 100644
+--- a/src/MUSASHI/MMath.cpp
++++ b/src/MUSASHI/MMath.cpp
+@@ -770,0 +771,8 @@ unsigned int * __stdcall MMath_ExportLibrary() {
++#ifdef JSRF_PORT
++	// port: the three globals as the one block the importer reads (see MMatrix_ExportLibrary)
++	static unsigned int block[3];
++	block[0] = g_dwMMathVersion;
++	block[1] = (unsigned int)g_lpSinCosTable;
++	block[2] = g_scratchStateCopy_MAYBE;
++	return block;
++#else
+@@ -771,0 +780 @@ unsigned int * __stdcall MMath_ExportLibrary() {
++#endif
+diff --git a/src/MUSASHI/MMatrix.cpp b/src/MUSASHI/MMatrix.cpp
+index 6db29e5..1a68275 100644
+--- a/src/MUSASHI/MMatrix.cpp
++++ b/src/MUSASHI/MMatrix.cpp
+@@ -127,0 +128,11 @@ Seems to serve to save the state of the matrix stack.
++#ifdef JSRF_PORT
++	// port: the importer reads the three globals as one block (SMMatrixExport), as VC7 laid them
++	// out one after the other; our compiler places globals as it likes, so the block is made here.
++	// With the globals apart, CMGameGL's current-matrix pointer was whatever followed the version:
++	// every fixed-function draw (the stages) got a world matrix that never changed.
++	static SMMatrixExport block;
++	*((DWORD*)&block.m_Version) = *((DWORD*)&g_MMatrixVersion);
++	block.m_lplpCurrentMatrix = g_lplpCurrentMatrixExported;
++	block.m_lpMatrixStack = g_lpMatrixStackBaseExported;
++	return &block.m_Version;
++#else
+@@ -128,0 +140 @@ Seems to serve to save the state of the matrix stack.
++#endif
+diff --git a/src/XDK/D3D/data_0019E228.cpp b/src/XDK/D3D/data_0019E228.cpp
+index 550a9f1..847d290 100644
+--- a/src/XDK/D3D/data_0019E228.cpp
++++ b/src/XDK/D3D/data_0019E228.cpp
+@@ -11 +11,3 @@ namespace D3D8 {
+-DWORD D3D_g_DeferredRenderState[64];
++#ifndef JSRF_PORT
++DWORD D3D_g_DeferredRenderState[64];   // port: the tail of D3D__RenderState (globals.cpp)
++#endif
+diff --git a/src/XDK/D3D/device.h b/src/XDK/D3D/device.h
+index c50345f..79986ab 100644
+--- a/src/XDK/D3D/device.h
++++ b/src/XDK/D3D/device.h
+@@ -509,0 +510,9 @@ extern "C" void * __cdecl memset(void *, int, unsigned int);
++#ifdef JSRF_PORT
++// port: the NV2A's registers are memory the port keeps; these see every access the library makes through
++// REG_RD32/REG_WR32 (port/src/XDK/nv2a_bridge.cpp)
++extern "C" ULONG __stdcall port_nv2a_read32(void *Ptr, ULONG Addr);
++extern "C" void __stdcall port_nv2a_write32(void *Ptr, ULONG Addr, ULONG Val);
++extern "C" BYTE __stdcall port_nv2a_read8(void *Ptr, ULONG Addr);
++extern "C" void __stdcall port_nv2a_write8(void *Ptr, ULONG Addr, BYTE Val);
++#endif
++
+@@ -511,0 +521,3 @@ inline ULONG REG_RD32(VOID *Ptr, ULONG Addr)
++#ifdef JSRF_PORT
++    return port_nv2a_read32(Ptr, Addr);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -512,0 +525 @@ inline ULONG REG_RD32(VOID *Ptr, ULONG Addr)
++#endif
+diff --git a/src/XDK/D3D/draw.cpp b/src/XDK/D3D/draw.cpp
+index 1ed6015..c5ccea5 100644
+--- a/src/XDK/D3D/draw.cpp
++++ b/src/XDK/D3D/draw.cpp
+@@ -158 +158 @@ void WINAPI D3DDevice_DrawVerticesUP(
+-                mov ecx, [ebx].UP_Count;
++                mov ecx, [ebx];          ; port: [ebx].UP_Count (offset 0)
+@@ -160,2 +160,2 @@ void WINAPI D3DDevice_DrawVerticesUP(
+-                add esi, [ebx].UP_Delta;
+-                add ebx, size InlineAttributeData;
++                add esi, [ebx + 4];      ; port: [ebx].UP_Delta (offset 4)
++                add ebx, 8;              ; port: size InlineAttributeData
+@@ -247 +247 @@ void WINAPI D3DDevice_DrawIndexedVerticesUP(
+-            mov ecx, [ebx].UP_Count;
++            mov ecx, [ebx];          ; port: [ebx].UP_Count (offset 0)
+@@ -249,2 +249,2 @@ void WINAPI D3DDevice_DrawIndexedVerticesUP(
+-            add esi, [ebx].UP_Delta;
+-            add ebx, size InlineAttributeData;
++            add esi, [ebx + 4];      ; port: [ebx].UP_Delta (offset 4)
++            add ebx, 8;              ; port: size InlineAttributeData
+diff --git a/src/XDK/D3D/dxgcreate.cpp b/src/XDK/D3D/dxgcreate.cpp
+index eb01ad0..52eea58 100644
+--- a/src/XDK/D3D/dxgcreate.cpp
++++ b/src/XDK/D3D/dxgcreate.cpp
+@@ -97,0 +98,4 @@ __forceinline DMGD *DmGetCurrentDmgd()
++#ifdef JSRF_PORT
++    // port: no debug monitor (and fs: is Windows' thread block, not the Xbox's processor block)
++    return NULL;
++#endif
+@@ -103,0 +108,2 @@ __forceinline void FlushCpuCache()
++#ifndef JSRF_PORT
++    // port: a privileged instruction; the renderer reads memory through the same caches
+@@ -104,0 +111 @@ __forceinline void FlushCpuCache()
++#endif
+@@ -119,0 +127,3 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
++#ifdef JSRF_PORT
++    port_nv2a_write32(Ptr, Addr, Val);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -120,0 +131 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
++#endif
+diff --git a/src/XDK/D3D/floatmath.cpp b/src/XDK/D3D/floatmath.cpp
+index df11ef5..3c5e3f4 100644
+--- a/src/XDK/D3D/floatmath.cpp
++++ b/src/XDK/D3D/floatmath.cpp
+@@ -29 +29 @@ _declspec(naked) float __stdcall Cos(float e)
+-        fld [esp+4]
++        fld dword ptr [esp+4]   ; port: the operand size spelled out
+@@ -45 +45 @@ float __stdcall Exp(float e)
+-        fld [e]
++        fld dword ptr [e]   ; port: the operand size spelled out
+@@ -95 +95 @@ _declspec(naked) float __stdcall Log(float e)
+-        fld [esp+4]
++        fld dword ptr [esp+4]   ; port: the operand size spelled out
+diff --git a/src/XDK/D3D/globals.cpp b/src/XDK/D3D/globals.cpp
+index 7713125..de7b1fc 100644
+--- a/src/XDK/D3D/globals.cpp
++++ b/src/XDK/D3D/globals.cpp
+@@ -15,0 +16,15 @@ extern "C" {
++#ifdef JSRF_PORT
++// port: one array of all 146 render states (D3DRS_MAX), with the deferred ones (82 up) also named
++// D3D_g_DeferredRenderState, as in the image (0x0019E228 = 0x0019E0E0 + 82 * 4): the game writes
++// the deferred states through that name (lighting, colour vertex...) and the library reads them as
++// D3D__RenderState[82 + n]. As two arrays, the game's lighting never reached the library, and the
++// stores past the 82 simple states (VERTEXBLEND...) went into whatever followed.
++__asm__(".data\n"
++        "\t.balign 16\n"
++        "\t.globl _D3D__RenderState\n"
++        "_D3D__RenderState:\n"
++        "\t.space 146 * 4\n"
++        "\t.globl __ZN4D3D825D3D_g_DeferredRenderStateE\n"
++        "\t.set __ZN4D3D825D3D_g_DeferredRenderStateE, _D3D__RenderState + 82 * 4\n"
++        "\t.text\n");
++#else
+@@ -16,0 +32 @@ DWORD D3D__RenderState[82];
++#endif
+diff --git a/src/XDK/D3D/lazy.cpp b/src/XDK/D3D/lazy.cpp
+index e3e2572..9c01393 100644
+--- a/src/XDK/D3D/lazy.cpp
++++ b/src/XDK/D3D/lazy.cpp
+@@ -453,0 +454,5 @@ __forceinline DWORD MinFilter(DWORD MinFilter, DWORD MipFilter)
++#ifdef JSRF_PORT
++    // port: a filter outside the table read whatever followed it on the Xbox; here it can fault
++    if (MinFilter - 1 >= 2) MinFilter = 2;
++    if (MipFilter >= 3) MipFilter = 0;
++#endif
+diff --git a/src/XDK/D3D/math.cpp b/src/XDK/D3D/math.cpp
+index 06a6563..e361886 100644
+--- a/src/XDK/D3D/math.cpp
++++ b/src/XDK/D3D/math.cpp
+@@ -24 +24,4 @@ float __stdcall JBInvSqrt(float x);
+-__forceinline float __stdcall nvInv(float x);
++#ifndef JSRF_PORT
++__forceinline
++#endif
++float __stdcall nvInv(float x);   // port: not inline, another unit calls it
+@@ -361 +364,4 @@ float __stdcall JBInvSqrt (const float x)
+-__forceinline float __stdcall nvInv (float x)
++#ifndef JSRF_PORT
++__forceinline
++#endif
++float __stdcall nvInv (float x)   // port: not inline, another unit calls it
+diff --git a/src/XDK/D3D/mpcore.cpp b/src/XDK/D3D/mpcore.cpp
+index 18764f9..5534345 100644
+--- a/src/XDK/D3D/mpcore.cpp
++++ b/src/XDK/D3D/mpcore.cpp
+@@ -160,0 +161,3 @@ inline void REG_WR32(VOID *Ptr, ULONG Addr, ULONG Val)
++#ifdef JSRF_PORT
++    port_nv2a_write32(Ptr, Addr, Val);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -161,0 +165 @@ inline void REG_WR32(VOID *Ptr, ULONG Addr, ULONG Val)
++#endif
+diff --git a/src/XDK/D3D/mpdac.cpp b/src/XDK/D3D/mpdac.cpp
+index c09d951..fbddc64 100644
+--- a/src/XDK/D3D/mpdac.cpp
++++ b/src/XDK/D3D/mpdac.cpp
+@@ -13,0 +14,3 @@ inline void REG_WR08(void *Ptr, ULONG Addr, BYTE Val)
++#ifdef JSRF_PORT
++    port_nv2a_write8(Ptr, Addr, Val);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -14,0 +18 @@ inline void REG_WR08(void *Ptr, ULONG Addr, BYTE Val)
++#endif
+@@ -32,0 +37,3 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
++#ifdef JSRF_PORT
++    port_nv2a_write32(Ptr, Addr, Val);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -33,0 +41 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
++#endif
+diff --git a/src/XDK/D3D/mphal.cpp b/src/XDK/D3D/mphal.cpp
+index a126599..aaf2d29 100644
+--- a/src/XDK/D3D/mphal.cpp
++++ b/src/XDK/D3D/mphal.cpp
+@@ -202,0 +203,3 @@ inline void REG_WR08(VOID *Ptr, ULONG Addr, BYTE Val)
++#ifdef JSRF_PORT
++    port_nv2a_write8(Ptr, Addr, Val);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -203,0 +207 @@ inline void REG_WR08(VOID *Ptr, ULONG Addr, BYTE Val)
++#endif
+@@ -206,0 +211,3 @@ inline BYTE REG_RD08(VOID *Ptr, ULONG Addr)
++#ifdef JSRF_PORT
++    return port_nv2a_read8(Ptr, Addr);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -207,0 +215 @@ inline BYTE REG_RD08(VOID *Ptr, ULONG Addr)
++#endif
+@@ -210,0 +219,3 @@ inline void REG_WR32(VOID *Ptr, ULONG Addr, ULONG Val)
++#ifdef JSRF_PORT
++    port_nv2a_write32(Ptr, Addr, Val);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -211,0 +223 @@ inline void REG_WR32(VOID *Ptr, ULONG Addr, ULONG Val)
++#endif
+diff --git a/src/XDK/D3D/mpintr.cpp b/src/XDK/D3D/mpintr.cpp
+index 93514f5..f5481da 100644
+--- a/src/XDK/D3D/mpintr.cpp
++++ b/src/XDK/D3D/mpintr.cpp
+@@ -4,0 +5 @@
++#include <stddef.h>   // port: offsetof
+@@ -84,0 +86,3 @@ inline void REG_WR32(VOID *Ptr, ULONG Addr, ULONG Val)
++#ifdef JSRF_PORT
++    port_nv2a_write32(Ptr, Addr, Val);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -85,0 +90 @@ inline void REG_WR32(VOID *Ptr, ULONG Addr, ULONG Val)
++#endif
+@@ -88,0 +94,3 @@ inline BYTE REG_RD08(VOID *Ptr, ULONG Addr)
++#ifdef JSRF_PORT
++    return port_nv2a_read8(Ptr, Addr);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -89,0 +98 @@ inline BYTE REG_RD08(VOID *Ptr, ULONG Addr)
++#endif
+@@ -92,0 +102,3 @@ inline void REG_WR08(VOID *Ptr, ULONG Addr, BYTE Val)
++#ifdef JSRF_PORT
++    port_nv2a_write8(Ptr, Addr, Val);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -93,0 +106 @@ inline void REG_WR08(VOID *Ptr, ULONG Addr, BYTE Val)
++#endif
+diff --git a/src/XDK/D3D/pixeljar.cpp b/src/XDK/D3D/pixeljar.cpp
+index b1636a3..388f834 100644
+--- a/src/XDK/D3D/pixeljar.cpp
++++ b/src/XDK/D3D/pixeljar.cpp
+@@ -148 +148,4 @@ inline BOOL IsValidDepthBufferD3DFORMAT(DWORD Format)
+-__forceinline bool __stdcall IsCompressedD3DFORMAT(DWORD Format);
++#ifndef JSRF_PORT
++__forceinline
++#endif
++bool __stdcall IsCompressedD3DFORMAT(DWORD Format);   // port: not inline, another unit calls it
+@@ -218 +221,4 @@ D3DFORMAT __stdcall MapToLinearD3DFORMAT(
+-__forceinline bool __stdcall IsCompressedD3DFORMAT(
++#ifndef JSRF_PORT
++__forceinline
++#endif
++bool __stdcall IsCompressedD3DFORMAT(
+diff --git a/src/XDK/D3D/pshader.cpp b/src/XDK/D3D/pshader.cpp
+index 1397d20..05db5f6 100644
+--- a/src/XDK/D3D/pshader.cpp
++++ b/src/XDK/D3D/pshader.cpp
+@@ -305 +305,2 @@ void WINAPI D3DDevice_SetPixelShaderConstant(
+-        for (UINT r = 0; r < 8; r++) // c0 registers
++        UINT r;   // port: VC7 kept a for loop's variable after the loop
++        for (r = 0; r < 8; r++) // c0 registers
+diff --git a/src/XDK/D3D/pusher.cpp b/src/XDK/D3D/pusher.cpp
+index ff33b46..698199a 100644
+--- a/src/XDK/D3D/pusher.cpp
++++ b/src/XDK/D3D/pusher.cpp
+@@ -36,0 +37,3 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
++#ifdef JSRF_PORT
++    port_nv2a_write32(Ptr, Addr, Val);   // port: the GPU's registers (port/src/XDK/nv2a_bridge.cpp)
++#else
+@@ -37,0 +41 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
++#endif
+diff --git a/src/XDK/D3D/surface.cpp b/src/XDK/D3D/surface.cpp
+index b9f3bbb..482942b 100644
+--- a/src/XDK/D3D/surface.cpp
++++ b/src/XDK/D3D/surface.cpp
+@@ -20,0 +21,3 @@ typedef struct _D3DLOCKED_RECT D3DLOCKED_RECT;
++#ifdef JSRF_PORT
++enum _D3DCUBEMAP_FACES : int;   // port: an enum declared ahead needs its type in C++ to clang
++#else
+@@ -21,0 +25 @@ enum _D3DCUBEMAP_FACES;
++#endif
+diff --git a/src/XDK/D3D/texture.cpp b/src/XDK/D3D/texture.cpp
+index a5ac42f..247b42e 100644
+--- a/src/XDK/D3D/texture.cpp
++++ b/src/XDK/D3D/texture.cpp
+@@ -24,0 +25,3 @@ typedef struct _D3DBOX D3DBOX;
++#ifdef JSRF_PORT
++enum _D3DCUBEMAP_FACES : int;   // port: an enum declared ahead needs its type in C++ to clang
++#else
+@@ -25,0 +29 @@ enum _D3DCUBEMAP_FACES;
++#endif
