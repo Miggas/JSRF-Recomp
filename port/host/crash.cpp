@@ -88,17 +88,32 @@ static LONG WINAPI OnFault(EXCEPTION_POINTERS *e) {
 // with the writing instruction's address (the first 16), for memory that something overwrites
 static void *g_watch[4];
 static int g_watchCount;
+// Return-address candidates on the stack: dwords that point into the exe's code
+static int StackCallers(DWORD esp, DWORD base, DWORD *out, int max) {
+	MEMORY_BASIC_INFORMATION mbi;
+	if (!VirtualQuery((void *)esp, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return 0;
+	DWORD end = (DWORD)mbi.BaseAddress + mbi.RegionSize, n = 0;
+	IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+	DWORD lo = base + nt->OptionalHeader.BaseOfCode, hi = lo + nt->OptionalHeader.SizeOfCode;
+	for (DWORD p = esp; p + 4 <= end && p < esp + 0x800 && (int)n < max; p += 4) {
+		DWORD v = *(DWORD *)p;
+		if (v >= lo && v < hi) out[n++] = v - base;
+	}
+	return (int)n;
+}
+
 static LONG WINAPI OnWatch(EXCEPTION_POINTERS *e) {
 	static volatile LONG logged;
 	if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
 	DWORD dr6 = e->ContextRecord->Dr6;
 	if (!(dr6 & 0xF)) return EXCEPTION_CONTINUE_SEARCH;
 	for (int i = 0; i < 4; i++)
-		if ((dr6 & (1u << i)) && InterlockedIncrement(&logged) <= 16) {
-			DWORD base = (DWORD)GetModuleHandleA(NULL);
-			port_log("watch: %p now %08lx, written by exe+%08lx (ebp chain exe+%08lx)\n", g_watch[i],
-			         *(unsigned long *)g_watch[i], (unsigned long)(e->ContextRecord->Eip - base),
-			         (unsigned long)(((DWORD *)e->ContextRecord->Ebp)[1] - base));
+		if ((dr6 & (1u << i)) && InterlockedIncrement(&logged) <= 24) {
+			DWORD base = (DWORD)GetModuleHandleA(NULL), st[6] = {0};
+			int n = StackCallers(e->ContextRecord->Esp, base, st, 6);
+			port_log("watch: %p now %08lx, written by exe+%08lx (stack exe+%08lx exe+%08lx exe+%08lx exe+%08lx exe+%08lx exe+%08lx, %d)\n",
+			         g_watch[i], *(unsigned long *)g_watch[i], (unsigned long)(e->ContextRecord->Eip - base),
+			         st[0], st[1], st[2], st[3], st[4], st[5], n);
 		}
 	e->ContextRecord->Dr6 = 0;
 	return EXCEPTION_CONTINUE_EXECUTION;
