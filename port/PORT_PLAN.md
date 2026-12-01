@@ -197,7 +197,8 @@ Changes inside `port/jet2/` (all marked `// port:`):
 
 ## Next
 
-1. Game-side bugs still showing through the interim path (white effect textures: effect file
+1. Game-side bugs still showing through the interim path (white effect textures: p35 sizes the
+   shared effect records to the image's 137, which overran into the effect file state; was: effect file
    state overwritten; freezes).
 2. Stage 3 proper: Direct3D (Xbox) on the renderer's backends, no push buffers.
 3. Stage 2 leftovers: sound (DirectSound is silent), the `X*` section/launch functions.
