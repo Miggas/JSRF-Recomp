@@ -134,13 +134,15 @@ wrong, that file is what's needed to find out why.
 
 ## 6. Settings (jsrf_port.ini)
 
-Written next to the program with its defaults the first time it runs.
+Written next to the program with its defaults the first time it runs; options added in later
+builds are added to an existing file with their defaults.
 
 | Setting | Values | What it does |
 |---|---|---|
 | `[video] scale` | `auto`, `1`–`8` | The 3D is drawn at 640×480 times this, and the window opens at that size (shrunk to fit the desktop). `auto` picks the largest that fits your screen. |
 | `[video] fullscreen` | `0`, `1` | Start in full screen. F11 or Alt+Enter switch at any time. |
 | `[sound] volume` | `0.0`–`4.0` | Overall sound level (`0.5` by default). |
+| `[game] skip_intro` | `0`, `1` | Skip the logos and the warning screen at start, straight to the title. |
 
 The recomp's renderer and sound switches (`RECOMP_*` environment variables, see
 [DEBUG.md](../DEBUG.md)) mostly work here too, and override the file.

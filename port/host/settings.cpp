@@ -4,7 +4,9 @@
      [video] scale       1-8: the 3D drawn at 480 x that many lines and the window that size (made
                          to fit the desktop); auto: the most whole times 480 that fit the screen
              fullscreen  1: full screen from the start (F11 or Alt+Enter switch either way)
-     [sound] volume      the mix's level, 0.0-4.0 (0.5 is the recomp's default) */
+     [sound] volume      the mix's level, 0.0-4.0 (0.5 is the recomp's default)
+     [game]  skip_intro  1: the logo cards and the warning screen at start go by at once
+   A key missing from an older file is added with its default, so every option shows. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
@@ -25,7 +27,11 @@ static const char g_default[] =
 	"\r\n"
 	"[sound]\r\n"
 	"; 0.0-4.0\r\n"
-	"volume=0.5\r\n";
+	"volume=0.5\r\n"
+	"\r\n"
+	"[game]\r\n"
+	"; 1: skip the logos and the warning screen at start (straight to the title)\r\n"
+	"skip_intro=0\r\n";
 
 // The game's A file functions take Xbox paths (host_paths.cpp): only W ones here
 static void Get(const WCHAR *ini, const WCHAR *sec, const WCHAR *key, const WCHAR *def, char *out, int n) {
@@ -38,6 +44,18 @@ static void Get(const WCHAR *ini, const WCHAR *sec, const WCHAR *key, const WCHA
 	while (e > out && (e[-1] == ' ' || e[-1] == '\t')) e--;
 	*e = 0;
 }
+
+// A key an older file doesn't have: added with its default, so the option shows
+static void AddMissing(const WCHAR *ini, const WCHAR *sec, const WCHAR *key, const WCHAR *def) {
+	WCHAR w[8];
+	GetPrivateProfileStringW(sec, key, L"\x1", w, 8, ini);
+	if (w[0] == 1 && w[1] == 0) WritePrivateProfileStringW(sec, key, def, ini);
+}
+
+static int g_skipIntro;
+extern "C" int port_skip_intro(void) { return g_skipIntro; }
+extern "C" int g_port_intro_skipping;
+int g_port_intro_skipping;
 
 static void Set(const char *name, const char *value) {
 	if (getenv(name)) return;
@@ -85,7 +103,15 @@ void host_settings_init(void) {
 	Get(ini, L"sound", L"volume", L"0.5", v, sizeof v);
 	if (v[0]) Set("RECOMP_APU_GAIN", v);
 
-	port_log("settings: scale %s (%dx%d), full screen %s, volume %s (jsrf_port.ini)\n", getenv("RECOMP_GL_SCALE"),
+	AddMissing(ini, L"game", L"skip_intro", L"0");
+	Get(ini, L"game", L"skip_intro", L"0", v, sizeof v);
+	{
+		const char *e = getenv("RECOMP_SKIP_INTRO");   // as in the recomp
+		g_skipIntro = e ? e[0] == '1' : v[0] == '1';
+	}
+
+	port_log("settings: scale %s (%dx%d), full screen %s, volume %s, skip intro %s (jsrf_port.ini)\n", getenv("RECOMP_GL_SCALE"),
 	         640 * atoi(getenv("RECOMP_GL_SCALE")), 480 * atoi(getenv("RECOMP_GL_SCALE")),
-	         getenv("RECOMP_FULLSCREEN") ? "on" : "off", getenv("RECOMP_APU_GAIN") ? getenv("RECOMP_APU_GAIN") : "0.5");
+	         getenv("RECOMP_FULLSCREEN") ? "on" : "off", getenv("RECOMP_APU_GAIN") ? getenv("RECOMP_APU_GAIN") : "0.5",
+	         g_skipIntro ? "on" : "off");
 }

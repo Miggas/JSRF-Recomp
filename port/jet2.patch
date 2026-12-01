@@ -293,6 +293,21 @@ index be978dc..f34b465 100644
 +#else
 @@ -29,0 +33 @@ enum eACTID {
 +#endif
+diff --git a/src/JSRF/Event/CFadeManager.cpp b/src/JSRF/Event/CFadeManager.cpp
+index 19b1c75..061d349 100644
+--- a/src/JSRF/Event/CFadeManager.cpp
++++ b/src/JSRF/Event/CFadeManager.cpp
+@@ -95,0 +96,3 @@ void SetFadeStartColour(DWORD packed) {
++#ifdef JSRF_PORT
++extern "C" int g_port_intro_skipping;   // port: skip_intro, Opening.cpp
++#endif
+@@ -98,0 +102,6 @@ void SetFadeEndColour(DWORD packed, float fSpeed) {
++#ifdef JSRF_PORT
++	if (g_port_intro_skipping) {   // port: skipping the intro, every fade straight to black
++		packed = 0xFF000000;
++		fSpeed = 1.0f;
++	}
++#endif
 diff --git a/src/JSRF/Event/EventPlayerTypes.hpp b/src/JSRF/Event/EventPlayerTypes.hpp
 index addf3f7..7f344d8 100644
 --- a/src/JSRF/Event/EventPlayerTypes.hpp
@@ -360,6 +375,35 @@ index 93aa2a3..0e95b8b 100644
 +        "\t.text\n");
 +#else
 @@ -121,0 +138 @@ Inputs g_activeControllerInput_MAYBE = { 0 };
++#endif
+diff --git a/src/JSRF/Menu/Opening.cpp b/src/JSRF/Menu/Opening.cpp
+index bac59a2..8ae1995 100644
+--- a/src/JSRF/Menu/Opening.cpp
++++ b/src/JSRF/Menu/Opening.cpp
+@@ -57,0 +58,9 @@ Opening::~Opening() {
++#ifdef JSRF_PORT
++// port: skip_intro (jsrf_port.ini): the logo cards and the graffiti warning go by at once, through the
++// task's own skip path (as if A or START were pressed every frame); the warning takes a skip only after
++// 420 frames, so its counter is moved past that; the task ends only once it has started the cache
++// builder, as the full sequence always does first; and every fade started meanwhile goes straight to
++// black (SetFadeEndColour), so no card shows.
++extern "C" int port_skip_intro(void);
++extern "C" int g_port_intro_skipping;
++#endif
+@@ -60,0 +70,10 @@ void Opening::Exec0Default() {
++#ifdef JSRF_PORT
++	if (port_skip_intro()) {
++		this->skipAttempted = 1;
++		if (this->logoDisplayState == 13 && this->logoSustainedFramecount <= 420)
++			this->logoSustainedFramecount = 421;
++		if (this->logoDisplayState == 15 && !this->cacheCounterSet)
++			this->logoDisplayState = 14;
++		g_port_intro_skipping = 1;
++	}
++#endif
+@@ -135,0 +155,3 @@ void Opening::Exec0Default() {
++#ifdef JSRF_PORT
++	g_port_intro_skipping = 0;
 +#endif
 diff --git a/src/JSRF/Menu/VersusTagSaves.cpp b/src/JSRF/Menu/VersusTagSaves.cpp
 index 7244552..74d76bb 100644
