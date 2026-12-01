@@ -317,7 +317,6 @@ HRESULT WINAPI IDirectSoundBuffer_SetFrequency(LPDIRECTSOUNDBUFFER b, DWORD f) {
 HRESULT WINAPI IDirectSoundBuffer_SetVolume(LPDIRECTSOUNDBUFFER b, LONG v) {
 	B(b)->volume = v;
 	if (B(b)->mixed) dsh_set_volume(H(B(b)), v);
-	Trace(B(b), "SetVolume", (unsigned long)v, 0);
 	return S_OK;
 }
 HRESULT WINAPI IDirectSoundBuffer_SetPitch(LPDIRECTSOUNDBUFFER b, LONG p) { (void)b; (void)p; return S_OK; }
