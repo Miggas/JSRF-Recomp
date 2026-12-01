@@ -45,6 +45,7 @@ extern void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
 extern void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag);
 extern uint32_t D3D__DirtyFlags;
 extern int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
+extern int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
 void *__cdecl port_d3d_streams(void);              /* D3D::g_Stream[16] (draw.cpp) */
 uint8_t *__cdecl port_d3d_slot_mapping(void);      /* g_SlotMapping[32] */
 
@@ -691,6 +692,7 @@ static unsigned long g_kind[6];
 static unsigned long g_next_report = 2000;
 
 static void vreport(void);
+static void creport(void);
 static void report(const char *why)
 {
     unsigned i, clean = 0;
@@ -717,6 +719,7 @@ static void report(const char *why)
                  (unsigned)NF, tclean, tseen);
     }
     vreport();
+    creport();
 }
 
 static void at_exit(void) { if (g_on > 0 && g_draws) report("at exit"); }
@@ -1037,33 +1040,159 @@ static int native_state(uint32_t tag, NvGlState *st, NvGlVsState *vs)
     return 1;
 }
 
+/* ---- clears ----
+
+   D3D's Clear hands each rectangle it clears here (XDK/D3D/clear.cpp): the flags, the colour in the
+   target's format, the depth and stencil word and the rectangle, as it pushes them. The colour,
+   depth and stencil are turned into the units the executor's clear takes, the surface is the one
+   build_state takes for a draw, and the executor's clear is compared with it and then replaced by
+   it. RECOMP_D3D_NATIVE_DRAW=0 keeps the executor's. */
+#define CRING 1024
+typedef struct { uint32_t tag, ok; NvGlState st; NvGlClearOp c; } CSnap;
+static CSnap *g_cring;
+static uint32_t g_cseq;
+static unsigned long g_cdraws, g_ccompared, g_cused, g_cuntagged, g_clost;
+enum { C_SURFACE, C_CLIP, C_ZETA, C_FLAGS, C_COLOUR, C_DEPTH, C_STENCIL, C_RECT, C_N };
+static const char *const g_cname[C_N] = { "surface", "clip", "depth buffer", "flags", "colour", "depth",
+                                          "stencil", "rectangle" };
+static unsigned long g_cbad[C_N], g_cseen[C_N];
+static uint32_t g_cshown[C_N];
+
+static void cnote(int f, int same, uint32_t tag, const char *fmt, ...)
+{
+    g_cseen[f]++;
+    if (same) return;
+    g_cbad[f]++;
+    if (g_cshown[f] < 6) {
+        char buf[200];
+        va_list ap;
+        g_cshown[f]++;
+        va_start(ap, fmt);
+        vsnprintf(buf, sizeof buf, fmt, ap);
+        va_end(ap);
+        port_log("native: clear %u: %s: %s\n", tag, g_cname[f], buf);
+    }
+}
+
+static void creport(void)
+{
+    unsigned i, clean = 0, seen = 0;
+    port_log("  native: clears: %lu asked for, %lu compared, %lu done with Direct3D's values, %lu without a tag,"
+             " %lu tags too old\n", g_cdraws, g_ccompared, g_cused, g_cuntagged, g_clost);
+    for (i = 0; i < C_N; i++) {
+        if (!g_cseen[i]) continue;
+        seen++;
+        if (!g_cbad[i]) { clean++; continue; }
+        port_log("  native: clear %-12s differs in %lu of %lu\n", g_cname[i], g_cbad[i], g_cseen[i]);
+    }
+    port_log("  native: %u of %u clear fields matched every clear\n", clean, seen);
+}
+
+static void native_init(void);
+static int native_clear(uint32_t tag, NvGlState *st, NvGlClearOp *op);
+
+uint32_t __cdecl port_native_clear(void *dev, uint32_t flags, uint32_t color, uint32_t zs, uint32_t rh,
+                                   uint32_t rv)
+{
+    CSnap *c;
+    if (g_on < 0)
+        native_init();
+    if (g_on <= 0 || !g_cring)
+        return 0;
+    g_cdraws++;
+    if (++g_cseq > 0x00FFFFFFu) g_cseq = 1;
+    c = &g_cring[g_cseq % CRING];
+    c->tag = g_cseq;
+    c->ok = build_state(dev, &c->st);
+    c->c.param = flags;
+    c->c.argb = color;
+    /* the executor's own widening of a 5:6:5 clear colour */
+    if (c->st.bpp == 2 && !(color & 0xFFFF0000u)) {
+        uint32_t r = (color >> 11) & 31, g = (color >> 5) & 63, b = color & 31;
+        c->c.argb = 0xFF000000u | (((r << 3) | (r >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8)
+                  | ((b << 3) | (b >> 2));
+    }
+    c->c.z = c->st.zmax == 65535.0f ? (float)(zs & 0xFFFF) : (float)(zs >> 8);
+    c->c.stencil = zs & 0xFF;
+    c->c.rect = 1;
+    c->c.x0 = (int)(rh & 0xFFFF); c->c.x1 = (int)(rh >> 16);
+    c->c.y0 = (int)(rv & 0xFFFF); c->c.y1 = (int)(rv >> 16);
+    return 0x7E000000u | g_cseq;
+}
+
+static int native_clear(uint32_t tag, NvGlState *st, NvGlClearOp *op)
+{
+    CSnap n;
+    const CSnap *c;
+    if (!tag) { g_cuntagged++; return 0; }
+    c = &g_cring[tag % CRING];
+    n = *c;
+    if (c->tag != tag || n.tag != tag) { g_clost++; return 0; }
+    if (!n.ok) return 0;
+    g_ccompared++;
+    cnote(C_SURFACE, n.st.surf_va == st->surf_va && n.st.bpp == st->bpp && n.st.pitch == st->pitch
+          && n.st.width == st->width && n.st.height == st->height && n.st.surf_has_alpha == st->surf_has_alpha,
+          tag, "native %08x %ubpp pitch %u %ux%u, decoded %08x %ubpp pitch %u %ux%u", n.st.surf_va, n.st.bpp,
+          n.st.pitch, n.st.width, n.st.height, st->surf_va, st->bpp, st->pitch, st->width, st->height);
+    cnote(C_CLIP, n.st.clip_x == st->clip_x && n.st.clip_y == st->clip_y && n.st.clip_w == st->clip_w
+          && n.st.clip_h == st->clip_h, tag, "native %u,%u %ux%u decoded %u,%u %ux%u", n.st.clip_x, n.st.clip_y,
+          n.st.clip_w, n.st.clip_h, st->clip_x, st->clip_y, st->clip_w, st->clip_h);
+    cnote(C_ZETA, n.st.zeta_key == st->zeta_key && n.st.zmax == st->zmax, tag, "native %08x decoded %08x",
+          n.st.zeta_key, st->zeta_key);
+    cnote(C_FLAGS, n.c.param == op->param, tag, "native %x decoded %x", n.c.param, op->param);
+    if (op->param & 0xF0)
+        cnote(C_COLOUR, n.c.argb == op->argb, tag, "native %08x decoded %08x", n.c.argb, op->argb);
+    if (op->param & 1)
+        cnote(C_DEPTH, n.c.z == op->z, tag, "native %g decoded %g", n.c.z, op->z);
+    if (op->param & 2)
+        cnote(C_STENCIL, n.c.stencil == op->stencil, tag, "native %u decoded %u", n.c.stencil, op->stencil);
+    cnote(C_RECT, op->rect && n.c.x0 == op->x0 && n.c.x1 == op->x1 && n.c.y0 == op->y0 && n.c.y1 == op->y1, tag,
+          "native %d..%d, %d..%d decoded %d..%d, %d..%d%s", n.c.x0, n.c.x1, n.c.y0, n.c.y1, op->x0, op->x1, op->y0,
+          op->y1, op->rect ? "" : " (none)");
+    if (!g_use)
+        return 0;
+    st->surf_va = n.st.surf_va; st->bpp = n.st.bpp; st->pitch = n.st.pitch;
+    st->width = n.st.width; st->height = n.st.height; st->surf_has_alpha = n.st.surf_has_alpha;
+    st->clip_x = n.st.clip_x; st->clip_y = n.st.clip_y; st->clip_w = n.st.clip_w; st->clip_h = n.st.clip_h;
+    st->zeta_key = n.st.zeta_key; st->zmax = n.st.zmax;
+    *op = n.c;
+    g_cused++;
+    return 1;
+}
+
+static void native_init(void)
+{
+    const char *e = getenv("RECOMP_D3D_NATIVE");
+    g_on = !(e && e[0] == '0');
+    if (g_on) {
+        g_ring = (Snap *)calloc(RING, sizeof(Snap));
+        g_vring = (VSnap *)calloc(RING, sizeof(VSnap));
+        g_progs = (Prog *)calloc(PROGS, sizeof(Prog));
+        g_cring = (CSnap *)calloc(CRING, sizeof(CSnap));
+        if (!g_ring || !g_vring || !g_progs || !g_cring) g_on = 0;
+    }
+    if (g_on) {
+        g_nv2a_draw_observer = observe;
+        g_nv2a_vertex_observer = observe_vertex;
+        e = getenv("RECOMP_D3D_NATIVE_DRAW");
+        g_use = !(e && e[0] == '0');
+        g_no_ff_light = getenv("RECOMP_NO_FF_LIGHTING") != NULL;
+        if (g_use) g_nv2a_native_state = native_state;
+        g_nv2a_native_clear = native_clear;
+        atexit(at_exit);
+    }
+    port_log("native: Direct3D's state checked against the decoded commands at each draw (%s)\n",
+             g_on ? "RECOMP_D3D_NATIVE=0 turns it off" : "off");
+    if (g_on)
+        port_log("native: draws and clears use the state taken from Direct3D (%s)\n",
+                 g_use ? "RECOMP_D3D_NATIVE_DRAW=0 for the decoded state" : "off");
+}
+
 uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)
 {
     Snap *s;
-    if (g_on < 0) {
-        const char *e = getenv("RECOMP_D3D_NATIVE");
-        g_on = !(e && e[0] == '0');
-        if (g_on) {
-            g_ring = (Snap *)calloc(RING, sizeof(Snap));
-            g_vring = (VSnap *)calloc(RING, sizeof(VSnap));
-            g_progs = (Prog *)calloc(PROGS, sizeof(Prog));
-            if (!g_ring || !g_vring || !g_progs) g_on = 0;
-        }
-        if (g_on) {
-            g_nv2a_draw_observer = observe;
-            g_nv2a_vertex_observer = observe_vertex;
-            e = getenv("RECOMP_D3D_NATIVE_DRAW");
-            g_use = !(e && e[0] == '0');
-            g_no_ff_light = getenv("RECOMP_NO_FF_LIGHTING") != NULL;
-            if (g_use) g_nv2a_native_state = native_state;
-            atexit(at_exit);
-        }
-        port_log("native: Direct3D's state checked against the decoded commands at each draw (%s)\n",
-                 g_on ? "RECOMP_D3D_NATIVE=0 turns it off" : "off");
-        if (g_on)
-            port_log("native: draws use the state taken from Direct3D (%s)\n",
-                     g_use ? "RECOMP_D3D_NATIVE_DRAW=0 for the decoded state" : "off");
-    }
+    if (g_on < 0)
+        native_init();
     if (!g_on)
         return 0;
     g_draws++;

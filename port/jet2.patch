@@ -811,6 +811,31 @@ index 6db29e5..1a68275 100644
 +#else
 @@ -128,0 +140 @@ Seems to serve to save the state of the matrix stack.
 +#endif
+diff --git a/src/XDK/D3D/clear.cpp b/src/XDK/D3D/clear.cpp
+index c57fda2..0e7b55c 100644
+--- a/src/XDK/D3D/clear.cpp
++++ b/src/XDK/D3D/clear.cpp
+@@ -25,0 +26,7 @@
++#ifdef JSRF_PORT
++// port: the native path's clears (port/host/d3d_native.c): each rectangle's clear as the game asked
++// for it, kept under a number the NO_OPERATION tag ahead of its methods carries (as draw.cpp does).
++extern "C" DWORD __cdecl port_native_clear(void *pDevice, DWORD flags, DWORD color, DWORD zstencil,
++                                           DWORD rectH, DWORD rectV);
++#endif
++
+@@ -204,0 +212,12 @@ void WINAPI D3DDevice_Clear(
++#ifdef JSRF_PORT
++            {
++                DWORD tag = port_native_clear(pDevice, Flags, Color, FillDepth | Stencil,
++                                              (x1) | ((x2 - 1) << 16), (y1) | ((y2 - 1) << 16));
++                if (tag)
++                {
++                    pPush = pDevice->StartPush();
++                    Push1V((DWORD *)pPush, 0x0100, tag);   // NV097_NO_OPERATION
++                    pDevice->EndPush((DWORD *)pPush + 2);
++                }
++            }
++#endif
 diff --git a/src/XDK/D3D/data_0019E228.cpp b/src/XDK/D3D/data_0019E228.cpp
 index 550a9f1..847d290 100644
 --- a/src/XDK/D3D/data_0019E228.cpp

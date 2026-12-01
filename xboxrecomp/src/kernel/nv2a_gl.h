@@ -184,6 +184,15 @@ int    nv2a_gl_map_native(uint32_t k, const NvGlNatAttr *a, const float (*cval)[
                           uint32_t ns, const uint8_t *const *src, const uint32_t *len,
                           const uint32_t *stride);
 
+/* One clear as the executor is about to do it: CLEAR_SURFACE's param, the
+ * colour widened to A8R8G8B8, depth (in depth units) and stencil, and the
+ * clear rectangle (inclusive surface pixels) when rect is set. */
+typedef struct {
+    uint32_t param, argb, stencil, rect;
+    float    z;
+    int      x0, x1, y0, y1;
+} NvGlClearOp;
+
 /* CLEAR_SURFACE param bits (Z 0x01, stencil 0x02, colour 0xF0). colour is
  * the clear value already widened to A8R8G8B8; zclear in depth units. */
 void nv2a_gl_clear(const NvGlState *st, uint32_t param, uint32_t argb,

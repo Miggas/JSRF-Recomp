@@ -154,6 +154,11 @@ void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4],
  * Direct3D at the game's draw call. Returns 1 when it did. Called after the
  * observers, so they still compare the decoder's own state. */
 int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
+/* The same for clears: D3D's Clear tags each rectangle it clears, and the
+ * native path compares the clear the executor is about to do with the one
+ * the game asked for and may replace it (and st's surface). */
+uint32_t g_nv2a_clear_tag;
+int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
 
 static uint32_t dma_resolve(uint32_t offset)
 {
@@ -7076,15 +7081,20 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
                      | (((g << 2) | (g >> 4)) << 8) | ((b << 3) | (b >> 2));
             }
             if (gl_state(&st)) {
-                if (s_clear_rect_set)
-                    nv2a_gl_clear_rect(&st, param, argb, zclear_value(),
-                                       s_gpu.zstencil_clear & 0xFF,
-                                       (int)(s_clear_rect[0] & 0xFFFF), (int)(s_clear_rect[0] >> 16),
-                                       (int)(s_clear_rect[1] & 0xFFFF), (int)(s_clear_rect[1] >> 16));
+                NvGlClearOp c;
+                c.param = param; c.argb = argb; c.z = zclear_value();
+                c.stencil = s_gpu.zstencil_clear & 0xFF;
+                c.rect = s_clear_rect_set;
+                c.x0 = (int)(s_clear_rect[0] & 0xFFFF); c.x1 = (int)(s_clear_rect[0] >> 16);
+                c.y0 = (int)(s_clear_rect[1] & 0xFFFF); c.y1 = (int)(s_clear_rect[1] >> 16);
+                if (g_nv2a_native_clear)
+                    g_nv2a_native_clear(g_nv2a_clear_tag, &st, &c);
+                if (c.rect)
+                    nv2a_gl_clear_rect(&st, c.param, c.argb, c.z, c.stencil, c.x0, c.x1, c.y0, c.y1);
                 else
-                    nv2a_gl_clear(&st, param, argb, zclear_value(),
-                                  s_gpu.zstencil_clear & 0xFF);
+                    nv2a_gl_clear(&st, c.param, c.argb, c.z, c.stencil);
             }
+            g_nv2a_clear_tag = 0;
             s_gpu.clears++;
             break;
         }
@@ -7199,6 +7209,10 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
     case 0x0100:                                  /* NO_OPERATION */
         if ((param & 0xFF000000u) == 0x7F000000u) {   /* a draw tag (above dma_resolve) */
             g_nv2a_draw_tag = param & 0x00FFFFFFu;
+            return;
+        }
+        if ((param & 0xFF000000u) == 0x7E000000u) {   /* a clear tag */
+            g_nv2a_clear_tag = param & 0x00FFFFFFu;
             return;
         }
         /* With a non-zero argument the NV2A raises a software-method
