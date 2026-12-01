@@ -149,6 +149,11 @@ void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
  * program or fixed-function state, and the 16 attribute arrays as
  * {offset, type, size, stride}. */
 void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag);
+/* ...and the native path's own state for the draw with that tag: it replaces
+ * what it holds of st (and of vs, when given) with the state taken from
+ * Direct3D at the game's draw call. Returns 1 when it did. Called after the
+ * observers, so they still compare the decoder's own state. */
+int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 
 static uint32_t dma_resolve(uint32_t offset)
 {
@@ -3260,6 +3265,8 @@ static void gl_submit(uint32_t n)
         return;
     if (g_nv2a_draw_observer)
         g_nv2a_draw_observer(&st, g_nv2a_draw_tag);
+    if (g_nv2a_native_state)
+        g_nv2a_native_state(g_nv2a_draw_tag, &st, NULL);
     st.ws_k = ws_k_for(s_fog_direct ? XK_PRE                      /* v187 */
                        : (s_gpu.xf_mode & 3) == 2 ? XK_PROGRAM : XK_FIXED,
                        &st, &st.ws_2d);
@@ -4811,11 +4818,15 @@ static void gl_draw_batch(void)
     }
     if (g_nv2a_draw_observer)
         g_nv2a_draw_observer(&st, g_nv2a_draw_tag);
+    if (!s_raw_active && g_nv2a_native_state)
+        g_nv2a_native_state(g_nv2a_draw_tag, &st, NULL);
     if (s_raw_active) {
         NvGlVsState vs;
         build_vs_state(&vs, s_vx.kind);
         if (g_nv2a_vertex_observer)
             g_nv2a_vertex_observer(&vs, (const uint32_t (*)[4])s_gpu.attr, g_nv2a_draw_tag);
+        if (g_nv2a_native_state)
+            g_nv2a_native_state(g_nv2a_draw_tag, &st, &vs);
         st.zdirect_off = 0;                    /* the shader decides per vertex */
         if (!zdirect_wanted(s_vx.kind, &st))
             st.zdirect_off = 1;

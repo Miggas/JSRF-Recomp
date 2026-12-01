@@ -44,6 +44,7 @@ extern uint32_t g_nv2a_draw_tag;                    /* nv2a_pb_exec.c */
 extern void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
 extern void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t tag);
 extern uint32_t D3D__DirtyFlags;
+extern int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 void *__cdecl port_d3d_streams(void);              /* D3D::g_Stream[16] (draw.cpp) */
 uint8_t *__cdecl port_d3d_slot_mapping(void);      /* g_SlotMapping[32] */
 
@@ -529,8 +530,16 @@ static int build_state(void *dev, NvGlState *st)
 enum { RS_FOGTABLEMODE = 83, RS_FOGSTART, RS_FOGEND, RS_FOGDENSITY, RS_RANGEFOGENABLE };
 #define VS_GROUPS 12                 /* the game's constants c[96..191], in groups of 8 */
 
+/* The programs, packed as the renderer takes them, by content: a draw names its entry. The
+   game uses a few dozen; an entry is only ever replaced by a program not seen before. */
+#define PROGS 256
+typedef struct { uint32_t hash, n, gen; uint32_t w[NV2A_VSH_SLOTS][4]; } Prog;
+static Prog *g_progs;
+static uint32_t g_prog_next, g_prog_gen;
+
 typedef struct {
     uint32_t tag, kind;
+    uint16_t prog;                   /* g_progs entry, 0xFFFF none */
     uint8_t  mode;                   /* NV_GL_VS_FF, NV_GL_VS_PROGRAM, or 3: the passthrough program */
     uint8_t  layout;                 /* 0 not taken, 1 type and size, 2 also stride and offset */
     uint16_t nins;
@@ -560,6 +569,7 @@ static void build_vertex(void *dev, uint32_t kind, VSnap *v)
     uint32_t flags = vsh ? VSH_FLAGS(vsh) : 0, i;
 
     v->mode = (flags & VSHF_PROGRAM) ? NV_GL_VS_PROGRAM : (flags & VSHF_PASSTHROUGH) ? 3 : NV_GL_VS_FF;
+    v->prog = 0xFFFF;
     v->nins = 0;
     v->prog_hash = 0;
     if (v->mode == NV_GL_VS_PROGRAM) {
@@ -567,6 +577,21 @@ static void build_vertex(void *dev, uint32_t kind, VSnap *v)
                                       DEV_U32(dev, DEV_VSSTART), pk);
         v->nins = (uint16_t)n;
         v->prog_hash = hash_words(&pk[0][0], (size_t)n * 4);
+        v->prog = 0xFFFF;
+        if (g_progs && n > 0) {
+            for (i = 0; i < PROGS; i++)
+                if (g_progs[i].n == (uint32_t)n && g_progs[i].hash == v->prog_hash
+                        && !memcmp(g_progs[i].w, pk, (size_t)n * 16)) break;
+            if (i == PROGS) {
+                i = g_prog_next++ % PROGS;
+                g_progs[i].n = 0;                    /* not a match while it is being filled */
+                memcpy(g_progs[i].w, pk, (size_t)n * 16);
+                g_progs[i].hash = v->prog_hash;
+                g_progs[i].gen = 0x40000000u + ++g_prog_gen;
+                g_progs[i].n = (uint32_t)n;
+            }
+            v->prog = (uint16_t)i;
+        }
         for (i = 0; i < VS_GROUPS; i++)
             v->const_hash[i] = hash_words((const uint32_t *)((uint8_t *)dev + DEV_VSCONSTS) + (96 + i * 8) * 4, 32);
     }
@@ -763,6 +788,7 @@ static const char *const g_vname[V_N] = {
     "lighting", "light setup", "ambient", "light colour", "light place",
 };
 static unsigned long g_vff, g_vff_direct;
+static unsigned long g_used, g_used_vs, g_not_used;   /* stage 2 (below) */
 static unsigned long g_vbad[V_N], g_vseen[V_N], g_vcompared, g_vpass, g_vlost;
 static uint32_t g_vshown[V_N];
 static VSnap *g_vring;
@@ -795,6 +821,8 @@ static void vreport(void)
         port_log("  native: vertex %-15s differs in %lu of %lu\n", g_vname[i], g_vbad[i], g_vseen[i]);
     }
     port_log("  native: %u of %u vertex fields matched every draw\n", clean, seen);
+    port_log("  native: %lu draws drawn with Direct3D's state (%lu with its vertex state too), %lu with the"
+             " decoded state\n", g_used, g_used_vs, g_not_used);
 }
 
 /* n words of a and b: equal, or a note naming the first that differs */
@@ -825,7 +853,7 @@ static void observe_ff(const VSnap *v, const NvGlVsState *vs, uint32_t tag, uint
         if (ff->skin)
             for (i = 1; i < 4; i++) vcmpw(V_MV, ff->mv[i], vs->ff.mv[i], 16, tag, k, "matrix", (int)i);
         vcmpw(V_COMPOSITE, ff->composite, vs->ff.composite, 16, tag, k, "matrix", 0);
-        if (ff->inverse) vcmpw(V_INVMV, ff->inv_mv0, vs->ff.inv_mv0, 12, tag, k, "matrix", 0);
+        if (ff->inverse == 1) vcmpw(V_INVMV, ff->inv_mv0, vs->ff.inv_mv0, 12, tag, k, "matrix", 0);
     }
     for (i = 0; i < 4; i++) {
         uint32_t on = ff->texmat_on[i] != 0;
@@ -910,6 +938,105 @@ static void observe_vertex(const NvGlVsState *vs, const uint32_t (*attr)[4], uin
     }
 }
 
+/* ---- stage 2: the decoder draws with the native state ----
+
+   For each tagged draw the executor's own state is replaced by the one taken from Direct3D: the
+   fields the shadow check compares, the textures, and on the vertex side the program (from the
+   packed copy above), the fixed-function matrices, texture coordinates and lights, and the fog.
+   What stays the executor's: the vertex arrays and constants (it streams those to the GPU), the
+   values the check does not compare because the library leaves them stale (a swizzled texture's
+   pitch, a palette that is not used, a singular matrix's inverse) and the executor's own
+   adjustments made after it (widescreen, the HUD, the sun). RECOMP_D3D_NATIVE_DRAW=0: off. */
+static int g_use = -1, g_no_ff_light;
+
+static int native_state(uint32_t tag, NvGlState *st, NvGlVsState *vs)
+{
+    const Snap *s;
+    const VSnap *v;
+    NvGlState n;
+    unsigned i;
+    if (!g_use || !tag) return 0;
+    s = &g_ring[tag % RING];
+    if (s->tag != tag || !s->ok) { g_not_used++; return 0; }
+    n = s->st;                                   /* copied first, checked after: the game may */
+    if (s->tag != tag) { g_not_used++; return 0; }   /* be writing the slot for a newer draw */
+    for (i = 0; i < NF; i++) {
+        const Field *f = &g_f[i];
+        if (f->ps_only && !(s->has_ps && st->rc_seen)) continue;
+        memcpy((uint8_t *)st + f->off, (const uint8_t *)&n + f->off, f->words * 4);
+    }
+    for (i = 0; i < 4; i++) {
+        NvGlTexture t = n.tex[i];
+        if (t.valid && st->tex[i].valid) {
+            if (t.normalised) t.pitch = st->tex[i].pitch;
+            if (t.color != 0x0B) t.palette = st->tex[i].palette;
+        }
+        st->tex[i] = t;
+    }
+    g_used++;
+    if (!vs) return 1;
+    v = &g_vring[tag % RING];
+    if (v->tag != tag || v->mode != (uint8_t)vs->mode) return 1;
+    if (v->mode == NV_GL_VS_PROGRAM) {
+        const Prog *p;
+        if (v->prog == 0xFFFF) return 1;
+        p = &g_progs[v->prog];
+        if (p->hash != v->prog_hash || p->n != v->nins) return 1;
+        vs->prog = (const uint32_t (*)[4])p->w;
+        vs->nins = (int)p->n;
+        vs->prog_gen = p->gen;
+    } else {
+        PortFF ff = v->ff;
+        vs->ff.skin_mode = (int32_t)ff.skin;
+        if (ff.matrices) {
+            memcpy(vs->ff.mv[0], ff.mv[0], sizeof vs->ff.mv[0]);
+            if (ff.skin) memcpy(vs->ff.mv[1], ff.mv[1], 3 * sizeof vs->ff.mv[0]);
+            memcpy(vs->ff.composite, ff.composite, sizeof vs->ff.composite);
+            if (ff.inverse == 1) memcpy(vs->ff.inv_mv0, ff.inv_mv0, sizeof ff.inv_mv0);
+        }
+        for (i = 0; i < 4; i++) {
+            static const float ident[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
+            vs->ff.texmat_on[i] = ff.texmat_on[i] != 0;
+            if (ff.texmat_on[i] == 1) memcpy(vs->ff.texmat[i], ff.texmat[i], sizeof vs->ff.texmat[i]);
+            vs->ff.texgen[i][0] = (int32_t)ff.texgen[i][0];
+            vs->ff.texgen[i][1] = (int32_t)ff.texgen[i][1];
+            vs->ff.texgen[i][2] = (int32_t)ff.texgen[i][2];
+            memcpy(vs->ff.texplane[i], ident, sizeof ident);
+        }
+        vs->ff.lighting = ff.lighting && !g_no_ff_light;
+        if (vs->ff.lighting) {
+            memcpy(vs->ff.scene_ambient, ff.scene_ambient, 12);
+            memcpy(vs->ff.emission, ff.emission, 12);
+            vs->ff.mat_alpha = ff.mat_alpha;
+            vs->ff.color_material = ff.color_material;
+            vs->ff.light_enable = ff.enable_mask;
+            vs->ff.specular_on = ff.specular_on;
+            for (i = 0; i < ff.nlights; i++) {
+                memcpy(vs->ff.l_amb[i], ff.l_amb[i], 12);
+                memcpy(vs->ff.l_dif[i], ff.l_dif[i], 12);
+                memcpy(vs->ff.l_spc[i], ff.l_spc[i], 12);
+                vs->ff.l_range[i] = ff.l_range[i];
+                if (((ff.enable_mask >> (2 * i)) & 3) == 1) {
+                    memcpy(vs->ff.l_half[i], ff.l_half[i], 12);
+                    memcpy(vs->ff.l_dir[i], ff.l_dir[i], 12);
+                } else {
+                    memcpy(vs->ff.l_pos[i], ff.l_pos[i], 12);
+                    memcpy(vs->ff.l_att[i], ff.l_att[i], 12);
+                }
+            }
+        }
+    }
+    vs->fog_enable = v->fog_enable;
+    if (v->fog_enable) {
+        vs->fog_mode = v->fog_mode;
+        vs->fog_param[0] = v->fog_param[0];
+        vs->fog_param[1] = v->fog_param[1];
+    }
+    if (v->tag != tag) return 1;                 /* overwritten meanwhile: too late to undo; counted */
+    g_used_vs++;
+    return 1;
+}
+
 uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)
 {
     Snap *s;
@@ -919,15 +1046,23 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)
         if (g_on) {
             g_ring = (Snap *)calloc(RING, sizeof(Snap));
             g_vring = (VSnap *)calloc(RING, sizeof(VSnap));
-            if (!g_ring || !g_vring) g_on = 0;
+            g_progs = (Prog *)calloc(PROGS, sizeof(Prog));
+            if (!g_ring || !g_vring || !g_progs) g_on = 0;
         }
         if (g_on) {
             g_nv2a_draw_observer = observe;
             g_nv2a_vertex_observer = observe_vertex;
+            e = getenv("RECOMP_D3D_NATIVE_DRAW");
+            g_use = !(e && e[0] == '0');
+            g_no_ff_light = getenv("RECOMP_NO_FF_LIGHTING") != NULL;
+            if (g_use) g_nv2a_native_state = native_state;
             atexit(at_exit);
         }
         port_log("native: Direct3D's state checked against the decoded commands at each draw (%s)\n",
                  g_on ? "RECOMP_D3D_NATIVE=0 turns it off" : "off");
+        if (g_on)
+            port_log("native: draws use the state taken from Direct3D (%s)\n",
+                     g_use ? "RECOMP_D3D_NATIVE_DRAW=0 for the decoded state" : "off");
     }
     if (!g_on)
         return 0;

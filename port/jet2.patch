@@ -952,7 +952,7 @@ index 7713125..de7b1fc 100644
 @@ -16,0 +32 @@ DWORD D3D__RenderState[82];
 +#endif
 diff --git a/src/XDK/D3D/lazy.cpp b/src/XDK/D3D/lazy.cpp
-index e3e2572..2045cc5 100644
+index e3e2572..42810f9 100644
 --- a/src/XDK/D3D/lazy.cpp
 +++ b/src/XDK/D3D/lazy.cpp
 @@ -453,0 +454,5 @@ __forceinline DWORD MinFilter(DWORD MinFilter, DWORD MipFilter)
@@ -961,7 +961,7 @@ index e3e2572..2045cc5 100644
 +    if (MinFilter - 1 >= 2) MinFilter = 2;
 +    if (MipFilter >= 3) MipFilter = 0;
 +#endif
-@@ -1699,0 +1705,210 @@ void WINAPI LazySetTransform(
+@@ -1699,0 +1705,216 @@ void WINAPI LazySetTransform(
 +#ifdef JSRF_PORT
 +// port: the native drawing path reads the fixed-function vertex state from here
 +// (port/include/port_ff.h): the values LazySetTransform, LazySetTextureTransform, LazySetLights
@@ -996,9 +996,15 @@ index e3e2572..2045cc5 100644
 +            {
 +                if (needInverse)
 +                {
-+                    Inverse4x4(&inverse, &modelView, !D3D__RenderState[D3DRS_NORMALIZENORMALS]);
-+                    memcpy(o->inv_mv0, &inverse, 12 * sizeof(float));
-+                    o->inverse = 1;
++                    // A singular model-view (an object scaled to nothing) has no inverse: the
++                    // library then sends whatever its stack held, so there is no value to match.
++                    if (Inverse4x4(&inverse, &modelView, !D3D__RenderState[D3DRS_NORMALIZENORMALS]) == 0)
++                    {
++                        memcpy(o->inv_mv0, &inverse, 12 * sizeof(float));
++                        o->inverse = 1;
++                    }
++                    else
++                        o->inverse = 2;
 +                }
 +                if (!o->skin)
 +                {

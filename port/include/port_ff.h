@@ -8,7 +8,7 @@
 typedef struct PortFF {
     unsigned int matrices;          /* 1: the model-view matrices were derived (not SetModelView) */
     unsigned int skin;              /* D3DRS_VERTEXBLEND: the skin mode */
-    unsigned int inverse;           /* 1: inv_mv0 was derived (lighting or a texgen needs it) */
+    unsigned int inverse;           /* 1: inv_mv0 was derived (lighting or a texgen needs it), 2: singular */
     float mv[4][16], inv_mv0[12], composite[16];
     unsigned int texmat_on[4];
     float texmat[4][16];
