@@ -198,12 +198,22 @@ Changes inside `port/jet2/` (all marked `// port:`):
   man** (no NV2A push buffers written and decoded). The NV2A path stays only until the game side
   runs cleanly; then Direct3D (Xbox) is implemented on the renderer's backends directly.
 
+- (2026-12-01) p34–p44: white effect textures (the shared effect records are the image's 137,
+  not 25: the overflow wrote record pointers into the effect file state). Sound through the
+  recomp's host DirectSound mixer (`apu/dsound_host.c`) and SDL's audio device. No music: a
+  kernel wait never saw the Direct3D library clear the vertical blank event by writing its
+  word, so CRI's server, paced by it, spun and its error check took the waiting decoder for a
+  stuck one (p42: a wait follows the KEVENT's word). The sewers' echo: the recomp's I3DL2
+  reverb, moved into `apu/i3dl2_reverb.c` and shared (p44). `jsrf_port.ini`: scale, full
+  screen, volume. Confirmed on Windows: title, menus, play, controls, music, effects, echo.
+- (2026-12-01) Pushed as the `port` branch, with a README marking it experimental. Jet2 is no
+  longer in the repository (it includes Microsoft's libraries as decompiled): the build
+  fetches it at `port/JET2_COMMIT` and applies `port/jet2.patch` (`port/tools/jet2.sh`).
+
 ## Next
 
-1. Sound (p36): DirectSound buffers are voices of the recomp's host mixer (apu/dsound_host.c:
-   PCM, Xbox ADPCM, volume, mix bins, loops, 3D falloff and pan), played through SDL's audio
-   device: confirmed working (music, effects, voices). p37: jsrf_port.ini (scale, full screen,
-   volume). (p35 fixed the white effect
-   textures: the shared effect records are the image's 137, not 25.)
-2. Stage 3 proper: Direct3D (Xbox) on the renderer's backends, no push buffers.
-3. Stage 2 leftovers: sound (DirectSound is silent), the `X*` section/launch functions.
+1. Stage 3 proper: Direct3D (Xbox) on the renderer's backends, no push buffers. First, which
+   D3D calls JSRF makes and how often, so the work goes where the game spends its time.
+2. Longer play-testing for game-side bugs (freezes, crashes, saves).
+3. Linux (i386) and the Steam Deck; then the launcher building and running the port.
+4. Stage 2 leftovers: the `X*` section/launch functions still stubbed.
