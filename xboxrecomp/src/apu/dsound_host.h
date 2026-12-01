@@ -69,8 +69,8 @@ void     dsh_set_headroom(uint32_t handle, uint32_t centibels);
 
 /* IDirectSoundBuffer_SetMixBins / DSBUFFERDESC.lpMixBins: `n` (bin, volume)
  * pairs, volume in centibels. Bins 0/4 (front/back left) feed the left
- * output, 1/5 the right, 2 (centre) both at -3 dB; the rest (LFE, crosstalk,
- * I3DL2 and FX sends) are not mixed yet. For a mono buffer every pair applies
+ * output, 1/5 the right, 2 (centre) both at -3 dB; 10 (I3DL2) is the
+ * reverb's send (below); the rest (LFE, crosstalk, FX sends) are not mixed. For a mono buffer every pair applies
  * to its one channel; for stereo, pair i applies to channel i % 2. n = 0
  * restores the default: mono to both sides, stereo left-to-left,
  * right-to-right. */
@@ -109,6 +109,24 @@ void     dsh_set_listener_factors(float distance_factor, float rolloff_factor); 
 void     dsh_set_cursor_lead(uint32_t handle, uint32_t bytes);
 void     dsh_stream_mark(uint32_t handle, uint32_t end_offset);
 
+/* I3DL2 REVERB. The listener's DSI3DL2LISTENER (levels in millibels, times
+ * in seconds, diffusion and density in percent, HF reference in Hz); room
+ * -10000 is off, the default. A voice feeds it when it is 3D (DirectSound's
+ * default 3D mix bins carry the send) or its mix bins name DSH_MIXBIN_I3DL2,
+ * scaled by its DSI3DL2BUFFER room level; the buffer's direct level scales
+ * what it sends to the speakers. */
+#define DSH_MIXBIN_I3DL2 10u
+typedef struct dsh_i3dl2 {
+    int32_t room, room_hf;
+    float   room_rolloff, decay_time, decay_hf_ratio;
+    int32_t reflections;
+    float   reflections_delay;
+    int32_t reverb;
+    float   reverb_delay, diffusion, density, hf_reference;
+} dsh_i3dl2;
+void     dsh_set_i3dl2_listener(const dsh_i3dl2 *p);
+void     dsh_set_i3dl2_source(uint32_t handle, int32_t room_mb, int32_t direct_mb);
+
 uint32_t dsh_get_status(uint32_t handle);
 /* The play cursor, and a write cursor one mix quantum ahead of it, both
  * wrapped into the buffer. Either pointer may be NULL. */
@@ -136,6 +154,8 @@ typedef struct dsh_stats {
     unsigned long buffers, playing, created, refused_format, released;
     unsigned long plays, stops, mixes, frames_mixed, missing_data;
     unsigned long underruns;        /* cursor crossed a stream's write mark */
+    unsigned long reverb_sends;     /* voices feeding the I3DL2 reverb in the last mix */
+    unsigned long playing_3d;       /* 3D voices playing in the last mix */
 } dsh_stats;
 void     dsh_get_stats(dsh_stats *s);
 

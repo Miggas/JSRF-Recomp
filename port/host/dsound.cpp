@@ -215,6 +215,17 @@ HRESULT WINAPI IDirectSound_SetEffectData(LPDIRECTSOUND p, DWORD effect, DWORD o
 HRESULT WINAPI IDirectSound_CommitEffectData(LPDIRECTSOUND p) { (void)p; return S_OK; }
 HRESULT WINAPI IDirectSound_SetMixBinHeadroom(LPDIRECTSOUND p, DWORD bin, DWORD headroom) { (void)p; (void)bin; (void)headroom; return S_OK; }
 
+static double g_reverbSince;   // when the reverb went on, for one report of what feeds it
+
+static void ReverbReport() {
+	if (g_reverbSince > 0.0 && Now() - g_reverbSince > 4.0) {
+		g_reverbSince = 0.0;
+		dsh_stats st;
+		dsh_get_stats(&st);
+		port_log("sound: reverb fed by %lu of %lu playing voices (%lu of them 3D)\n", st.reverb_sends, st.playing,
+		         st.playing_3d);
+	}
+}
 // The listener: deferred and immediate settings both apply at once (the game commits every frame)
 HRESULT WINAPI IDirectSound_SetAllParameters(LPDIRECTSOUND p, LPCDS3DLISTENER l, DWORD apply) {
 	(void)p; (void)apply;
@@ -224,6 +235,7 @@ HRESULT WINAPI IDirectSound_SetAllParameters(LPDIRECTSOUND p, LPCDS3DLISTENER l,
 		                             l->vOrientTop.x, l->vOrientTop.y, l->vOrientTop.z);
 		dsh_set_listener_factors(l->flDistanceFactor, l->flRolloffFactor);
 	}
+	ReverbReport();
 	return S_OK;
 }
 HRESULT WINAPI IDirectSound_SetOrientation(LPDIRECTSOUND p, FLOAT a, FLOAT b, FLOAT c, FLOAT d, FLOAT e, FLOAT f, DWORD apply) {
@@ -231,12 +243,36 @@ HRESULT WINAPI IDirectSound_SetOrientation(LPDIRECTSOUND p, FLOAT a, FLOAT b, FL
 	dsh_set_listener_orientation(a, b, c, d, e, f);
 	return S_OK;
 }
-HRESULT WINAPI IDirectSound_SetPosition(LPDIRECTSOUND p, FLOAT x, FLOAT y, FLOAT z, DWORD apply) { (void)p; (void)apply; dsh_set_listener_position(x, y, z); return S_OK; }
+HRESULT WINAPI IDirectSound_SetPosition(LPDIRECTSOUND p, FLOAT x, FLOAT y, FLOAT z, DWORD apply) {
+	(void)p; (void)apply;
+	dsh_set_listener_position(x, y, z);
+	ReverbReport();
+	return S_OK;
+}
 HRESULT WINAPI IDirectSound_SetVelocity(LPDIRECTSOUND p, FLOAT x, FLOAT y, FLOAT z, DWORD apply) { (void)p; (void)x; (void)y; (void)z; (void)apply; return S_OK; }
 HRESULT WINAPI IDirectSound_SetDistanceFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)apply; dsh_set_listener_factors(f, -1.0f); return S_OK; }
 HRESULT WINAPI IDirectSound_SetDopplerFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)f; (void)apply; return S_OK; }
 HRESULT WINAPI IDirectSound_SetRolloffFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)apply; dsh_set_listener_factors(-1.0f, f); return S_OK; }
-HRESULT WINAPI IDirectSound_SetI3DL2Listener(LPDIRECTSOUND p, LPCDSI3DL2LISTENER l, DWORD apply) { (void)p; (void)l; (void)apply; return S_OK; }
+// The I3DL2 reverb (the sewers' echo): the mixer's model of the audio DSP's
+HRESULT WINAPI IDirectSound_SetI3DL2Listener(LPDIRECTSOUND p, LPCDSI3DL2LISTENER l, DWORD apply) {
+	(void)p; (void)apply;
+	if (!l) return S_OK;
+	dsh_i3dl2 r;
+	r.room = l->lRoom; r.room_hf = l->lRoomHF; r.room_rolloff = l->flRoomRolloffFactor;
+	r.decay_time = l->flDecayTime; r.decay_hf_ratio = l->flDecayHFRatio;
+	r.reflections = l->lReflections; r.reflections_delay = l->flReflectionsDelay;
+	r.reverb = l->lReverb; r.reverb_delay = l->flReverbDelay;
+	r.diffusion = l->flDiffusion; r.density = l->flDensity; r.hf_reference = l->flHFReference;
+	static LONG last = 1;
+	if (l->lRoom != last) {
+		g_reverbSince = l->lRoom > -10000 ? Now() : 0.0;
+		last = l->lRoom;
+		port_log("sound: reverb %s (room %ld, decay %.2f s)\n", l->lRoom <= -10000 ? "off" : "on", (long)l->lRoom,
+		         l->flDecayTime);
+	}
+	dsh_set_i3dl2_listener(&r);
+	return S_OK;
+}
 HRESULT WINAPI IDirectSound_CommitDeferredSettings(LPDIRECTSOUND p) { (void)p; return S_OK; }
 
 /* ---- buffers ---- */
@@ -299,7 +335,11 @@ HRESULT WINAPI IDirectSoundBuffer_SetVelocity(LPDIRECTSOUNDBUFFER b, FLOAT x, FL
 HRESULT WINAPI IDirectSoundBuffer_SetDistanceFactor(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)b; (void)f; (void)a; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetDopplerFactor(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)b; (void)f; (void)a; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetRolloffFactor(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)b; (void)f; (void)a; return S_OK; }
-HRESULT WINAPI IDirectSoundBuffer_SetI3DL2Source(LPDIRECTSOUNDBUFFER b, LPCDSI3DL2BUFFER d, DWORD a) { (void)b; (void)d; (void)a; return S_OK; }
+HRESULT WINAPI IDirectSoundBuffer_SetI3DL2Source(LPDIRECTSOUNDBUFFER b, LPCDSI3DL2BUFFER d, DWORD a) {
+	(void)a;
+	if (B(b)->mixed && d) dsh_set_i3dl2_source(H(B(b)), d->lRoom, d->lDirect);
+	return S_OK;
+}
 
 HRESULT WINAPI IDirectSoundBuffer_Play(LPDIRECTSOUNDBUFFER b, DWORD r1, DWORD r2, DWORD flags) {
 	(void)r1; (void)r2;

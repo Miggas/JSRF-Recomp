@@ -27,6 +27,10 @@ typedef struct voice {
     uint32_t cursor_lead;           /* bytes reported ahead of consumption */
     uint32_t mark;                  /* stream write mark, byte offset; UINT32_MAX = none */
     int      is3d;
+    int      bins_set;              /* the mix bins were given (not the default) */
+    int      send_set;              /* they named the I3DL2 bin (10): send_cb is its level */
+    int32_t  send_cb;               /* that level, centibels */
+    int32_t  src_room, src_direct;  /* DSI3DL2BUFFER lRoom / lDirect, millibels (0 = full) */
     uint32_t mode3d;
     float    pos3d[3], min_d, max_d;
     /* one decoded ADPCM block */
@@ -245,9 +249,13 @@ void dsh_set_mixbins(uint32_t handle, uint32_t n, const uint32_t *bins, const in
     lock();
     voice *v = find(handle);
     if (v) {
+        v->send_set = 0;
+        v->bins_set = n != 0;
         if (!n) default_mat(v);
         else {
             memset(v->mat, 0, sizeof v->mat);
+            for (uint32_t i = 0; i < n && i < DSH_MIXBIN_MAX; ++i)
+                if (bins[i] == DSH_MIXBIN_I3DL2) { v->send_set = 1; v->send_cb = vols[i] > 0 ? 0 : vols[i]; }
             for (uint32_t i = 0; i < n && i < DSH_MIXBIN_MAX; ++i) {
                 int32_t cb = vols[i] > 0 ? 0 : vols[i];
                 float g = cb <= -10000 ? 0.0f : powf(10.0f, (float)cb / 2000.0f);
@@ -464,23 +472,168 @@ static float gain_of(const voice *v)
     return powf(10.0f, (float)cb / 2000.0f);
 }
 
+/* ---- the I3DL2 reverb (the audio DSP's, as a model) ----------------------
+ * Fed by every 3D voice (DirectSound's default 3D mix bins carry the I3DL2
+ * send) and by any voice whose mix bins name bin 10, at the voice's own gain
+ * and distance and its I3DL2 source room level. The listener's settings shape
+ * it: the room level and its HF cut (a shelf at the HF reference), early
+ * reflections (a few taps after the reflections delay), and the late tail
+ * after the reverb delay: eight damped combs per side whose feedback gives
+ * the decay time (and the HF ratio of it), normalised to unit energy, then
+ * allpass diffusers set by the diffusion. Room -10000 (the "no reverb"
+ * preset) switches it off. */
+#define RV_COMBS 8
+#define RV_APS   4
+#define RV_PRE   (48000u / 2u)          /* up to 0.5 s of reflections + reverb delay */
+static const uint16_t rv_comb_len[RV_COMBS] = { 1215, 1293, 1390, 1476, 1548, 1623, 1695, 1760 };
+static const uint16_t rv_ap_len[RV_APS] = { 605, 480, 371, 245 };
+static struct {
+    int      on, dirty;
+    dsh_i3dl2 p;
+    float    room, room_hf, refl, late;           /* linear gains */
+    float    hf_a;                                /* shelf lowpass coefficient */
+    float    shelf;                               /* low-passed input state */
+    float    fb[2][RV_COMBS], damp[2][RV_COMBS], norm[2][RV_COMBS], ap_g;
+    uint32_t refl_d, late_d;                      /* samples */
+    float    pre[RV_PRE]; uint32_t pre_w;
+    float    comb[2][RV_COMBS][2048]; uint32_t comb_i[2][RV_COMBS]; float comb_lp[2][RV_COMBS];
+    float    ap[2][RV_APS][1024]; uint32_t ap_i[2][RV_APS];
+} g_rv;
+
+static float mb_gain(float mb) { return mb <= -10000.0f ? 0.0f : powf(10.0f, mb / 2000.0f); }
+
+void dsh_set_i3dl2_listener(const dsh_i3dl2 *p)
+{
+    lock();
+    if (memcmp(&g_rv.p, p, sizeof *p) != 0) { g_rv.p = *p; g_rv.dirty = 1; }
+    unlock();
+}
+
+void dsh_set_i3dl2_source(uint32_t handle, int32_t room_mb, int32_t direct_mb)
+{
+    lock();
+    voice *v = find(handle);
+    if (v) { v->src_room = room_mb; v->src_direct = direct_mb; }
+    unlock();
+}
+
+static void rv_setup(void)
+{
+    const dsh_i3dl2 *p = &g_rv.p;
+    float fs = (float)g_out_rate, decay = p->decay_time < 0.1f ? 0.1f : p->decay_time > 20.0f ? 20.0f : p->decay_time;
+    float hfr = p->decay_hf_ratio < 0.1f ? 0.1f : p->decay_hf_ratio > 2.0f ? 2.0f : p->decay_hf_ratio;
+    float hfref = p->hf_reference > 20.0f ? p->hf_reference : 5000.0f;
+    float diff = p->diffusion < 0.0f ? 0.0f : p->diffusion > 100.0f ? 100.0f : p->diffusion;
+    g_rv.dirty = 0;
+    g_rv.on = p->room > -10000;
+    g_rv.room = mb_gain((float)p->room);
+    g_rv.room_hf = mb_gain((float)(p->room_hf > 0 ? 0 : p->room_hf));
+    g_rv.refl = mb_gain((float)(p->reflections > 1000 ? 1000 : p->reflections));
+    g_rv.late = mb_gain((float)(p->reverb > 2000 ? 2000 : p->reverb));
+    g_rv.hf_a = expf(-2.0f * 3.14159265f * hfref / fs);
+    float rd = p->reflections_delay < 0.0f ? 0.0f : p->reflections_delay > 0.3f ? 0.3f : p->reflections_delay;
+    float vd = p->reverb_delay < 0.0f ? 0.0f : p->reverb_delay > 0.1f ? 0.1f : p->reverb_delay;
+    g_rv.refl_d = (uint32_t)(rd * fs);
+    g_rv.late_d = (uint32_t)((rd + vd) * fs);
+    for (int c = 0; c < 2; ++c)
+        for (int k = 0; k < RV_COMBS; ++k) {
+            float len = (float)(rv_comb_len[k] + (c ? 23 : 0)) * fs / 48000.0f;
+            float g = powf(10.0f, -3.0f * len / (fs * decay));
+            float r = powf(10.0f, -3.0f * len / fs * (1.0f / (decay * hfr) - 1.0f / decay));
+            if (r > 1.0f) r = 1.0f;
+            g_rv.fb[c][k] = g > 0.995f ? 0.995f : g;
+            g_rv.damp[c][k] = (1.0f - r) / (1.0f + r);
+            g_rv.norm[c][k] = sqrtf(1.0f - g_rv.fb[c][k] * g_rv.fb[c][k]) / sqrtf((float)RV_COMBS);
+        }
+    g_rv.ap_g = 0.3f + 0.4f * diff / 100.0f;
+    if (!g_rv.on) {   /* off: silence the tails so a later preset starts clean */
+        memset(g_rv.pre, 0, sizeof g_rv.pre);
+        memset(g_rv.comb, 0, sizeof g_rv.comb);
+        memset(g_rv.comb_lp, 0, sizeof g_rv.comb_lp);
+        memset(g_rv.ap, 0, sizeof g_rv.ap);
+        g_rv.shelf = 0.0f;
+    }
+}
+
+/* One frame of the send bus in, the wet stereo pair out. Lock held. */
+static void rv_frame(float in, float *ol, float *or_)
+{
+    static const float tap_t[6] = { 0.0f, 0.0043f, 0.0089f, 0.0131f, 0.0187f, 0.0241f };
+    static const float tap_g[6] = { 0.62f, 0.50f, 0.42f, 0.35f, 0.29f, 0.24f };
+    /* room level with its HF shelf */
+    g_rv.shelf = (1.0f - g_rv.hf_a) * in + g_rv.hf_a * g_rv.shelf;
+    float x = g_rv.room * (g_rv.shelf + g_rv.room_hf * (in - g_rv.shelf));
+    g_rv.pre[g_rv.pre_w] = x;
+    float l = 0.0f, r = 0.0f;
+    /* early reflections: alternate sides */
+    for (int t = 0; t < 6; ++t) {
+        uint32_t d = g_rv.refl_d + (uint32_t)(tap_t[t] * (float)g_out_rate);
+        if (d >= RV_PRE) d = RV_PRE - 1u;
+        float s = g_rv.pre[(g_rv.pre_w + RV_PRE - d) % RV_PRE] * tap_g[t] * g_rv.refl;
+        if (t & 1) r += s; else l += s;
+    }
+    /* the late tail */
+    uint32_t d = g_rv.late_d < RV_PRE ? g_rv.late_d : RV_PRE - 1u;
+    float li = g_rv.pre[(g_rv.pre_w + RV_PRE - d) % RV_PRE];
+    g_rv.pre_w = (g_rv.pre_w + 1u) % RV_PRE;
+    for (int c = 0; c < 2; ++c) {
+        float sum = 0.0f;
+        for (int k = 0; k < RV_COMBS; ++k) {
+            uint32_t len = (uint32_t)((float)(rv_comb_len[k] + (c ? 23 : 0)) * (float)g_out_rate / 48000.0f);
+            if (len > 2048u) len = 2048u;
+            uint32_t *i = &g_rv.comb_i[c][k];
+            float y = g_rv.comb[c][k][*i];
+            g_rv.comb_lp[c][k] = y * (1.0f - g_rv.damp[c][k]) + g_rv.comb_lp[c][k] * g_rv.damp[c][k];
+            g_rv.comb[c][k][*i] = li + g_rv.comb_lp[c][k] * g_rv.fb[c][k];
+            *i = (*i + 1u) % len;
+            sum += y * g_rv.norm[c][k];
+        }
+        for (int a = 0; a < RV_APS; ++a) {
+            uint32_t len = (uint32_t)((float)(rv_ap_len[a] + (c ? 23 : 0)) * (float)g_out_rate / 48000.0f);
+            if (len > 1024u) len = 1024u;
+            uint32_t *i = &g_rv.ap_i[c][a];
+            float b = g_rv.ap[c][a][*i];
+            float o = -sum * g_rv.ap_g + b;
+            g_rv.ap[c][a][*i] = sum + o * g_rv.ap_g;
+            *i = (*i + 1u) % len;
+            sum = o;
+        }
+        if (c) r += sum * g_rv.late; else l += sum * g_rv.late;
+    }
+    *ol = l; *or_ = r;
+}
+
 void dsh_mix(int16_t *out, uint32_t frames)
 {
+    static float bus[4096];
     static int32_t acc[2 * 4096];
     while (frames) {
         uint32_t n = frames > 4096u ? 4096u : frames;
         memset(acc, 0, sizeof(int32_t) * 2u * n);
         lock();
+        if (g_rv.dirty) rv_setup();
+        if (g_rv.on) memset(bus, 0, sizeof(float) * n);
         g_st.mixes++;
         g_st.playing = 0;
+        g_st.reverb_sends = 0;
+        g_st.playing_3d = 0;
         for (uint32_t k = 0; k < DSH_MAX; ++k) {
             voice *v = &g_v[k];
             if (v->handle <= TOMB || !v->playing) continue;
             if (!v->bytes || !v->data_va) { g_st.missing_data++; continue; }
             g_st.playing++;
-            const float g = gain_of(v);
+            const float g = gain_of(v) * (v->src_direct ? mb_gain((float)v->src_direct) : 1.0f);
             float g3l, g3r;
             gains_3d(v, &g3l, &g3r);
+            /* the I3DL2 send: bin 10 named, or a 3D voice on the default mix bins */
+            float send = 0.0f;
+            if (g_rv.on && (v->send_set || (v->is3d && !v->bins_set))) {
+                send = gain_of(v) * 0.5f * (g3l + g3r) * mb_gain((float)(v->src_room > 0 ? 0 : v->src_room));
+                if (v->send_set) send *= mb_gain((float)v->send_cb);
+                if (v->fmt.channels == 2) send *= 0.5f;
+                g_st.reverb_sends++;
+            }
+            if (v->is3d) g_st.playing_3d++;
             const uint32_t rate = v->freq ? v->freq : v->fmt.rate;
             const uint64_t step = ((uint64_t)rate << FRAC_BITS) / g_out_rate;
             const uint32_t tot = total_frames(v);
@@ -508,6 +661,7 @@ void dsh_mix(int16_t *out, uint32_t frames)
                 float t = (float)(uint32_t)(v->pos & 0xFFFFFFFFu) * (1.0f / 4294967296.0f);
                 float c0 = (float)l0 + t * (float)(l1 - l0);
                 float c1 = (float)r0 + t * (float)(r1 - r0);
+                if (send != 0.0f) bus[i] += send * (v->fmt.channels == 1 ? c0 : c0 + c1);
                 if (v->fmt.channels == 1) {
                     acc[2 * i]     += (int32_t)(g * g3l * c0 * v->mat[0][0]);
                     acc[2 * i + 1] += (int32_t)(g * g3r * c0 * v->mat[0][1]);
@@ -524,6 +678,13 @@ void dsh_mix(int16_t *out, uint32_t frames)
                 if (moved && to_mark && to_mark <= moved) { g_st.underruns++; v->mark = UINT32_MAX; }
             }
         }
+        if (g_rv.on)
+            for (uint32_t i = 0; i < n; ++i) {
+                float wl, wr;
+                rv_frame(bus[i], &wl, &wr);
+                acc[2 * i] += (int32_t)wl;
+                acc[2 * i + 1] += (int32_t)wr;
+            }
         g_st.frames_mixed += n;
         unlock();
         for (uint32_t i = 0; i < 2u * n; ++i)
