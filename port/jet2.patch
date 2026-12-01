@@ -757,6 +757,23 @@ index 6e7aad4..9937f1e 100644
 +			PORT_TRACE("Initialize", hr);
 @@ -101,0 +112 @@ HRESULT __stdcall CreateInputManager(DWORD instance, DWORD window, DWORD unused,
 +				PORT_TRACE("PollDevices", hr);
+diff --git a/src/MUSASHI/LinearCurve.cpp b/src/MUSASHI/LinearCurve.cpp
+index 3009017..b6327ab 100644
+--- a/src/MUSASHI/LinearCurve.cpp
++++ b/src/MUSASHI/LinearCurve.cpp
+@@ -339,0 +340,10 @@ void __stdcall CCubicCurve::GetPoint(D3DVECTOR * out, float t) {
++#ifdef JSRF_PORT
++		// port: the descriptor's words read as a point are the weights' and the first key's
++		// addresses and two small counts. On the Xbox every one of them is a float of at most
++		// ~1e-36 (memory is below 64 MB), so the point is the origin; here the addresses can be
++		// anywhere in a 32-bit process, and one above 1 GB is a float of 1 or more. The can thrown
++		// to the counter is drawn at t = 0 on its first frame, and some runs drew it there, by the
++		// trick counter. The origin, as on the Xbox.
++		static __declspec(align(16)) const float origin[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
++		CopyVector16((float *)out, origin);
++#else
+@@ -340,0 +351 @@ void __stdcall CCubicCurve::GetPoint(D3DVECTOR * out, float t) {
++#endif
 diff --git a/src/MUSASHI/MGameGL.cpp b/src/MUSASHI/MGameGL.cpp
 index 99e616c..117fea6 100644
 --- a/src/MUSASHI/MGameGL.cpp
