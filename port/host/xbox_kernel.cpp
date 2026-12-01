@@ -184,7 +184,16 @@ PORT_KERNEL(LONG, KeWaitForSingleObject, 20, (void *object, int reason, int mode
 		LONGLONG t = timeout->QuadPart;
 		ms = t < 0 ? (DWORD)((-t + 9999) / 10000) : 0;
 	}
-	DWORD r = WaitForSingleObject(EventOf(object), ms);
+	// The Xbox's code may clear an event by writing its SignalState itself (the Direct3D library's
+	// BlockUntilVerticalBlank does): the Windows event follows the KEVENT's word before the wait.
+	// Without this a vertical blank wait returned at once ever after, and CRI's server, paced by it,
+	// ran thousands of times a second and took the waiting decoder for a stuck one (no music).
+	HANDLE h = EventOf(object);
+	if (*(volatile LONG *)((BYTE *)object + 4) == 0) {
+		ResetEvent(h);
+		if (*(volatile LONG *)((BYTE *)object + 4) != 0) SetEvent(h);   // set meanwhile
+	}
+	DWORD r = WaitForSingleObject(h, ms);
 	if (r == WAIT_OBJECT_0) {
 		if (*(BYTE *)object == 1) *(volatile LONG *)((BYTE *)object + 4) = 0;   // auto reset
 		return 0;               // STATUS_SUCCESS

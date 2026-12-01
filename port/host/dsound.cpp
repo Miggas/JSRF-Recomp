@@ -94,58 +94,10 @@ static uint32_t H(PortBuffer *b) { return (uint32_t)(uintptr_t)b; }
 
 extern "C" void port_sound_start(void);   // sound_out.c: the device the mixer plays through
 
-/* diagnostic: the stream buffers (CRI's music and voices), reported every 5 s for two minutes */
-static PortBuffer *g_streams[16];
-static volatile LONG g_streamWrites[16], g_streamPeak[16], g_streamPlays[16];
-static int StreamSlot(PortBuffer *b) {
-	for (int i = 0; i < 16; i++) if (g_streams[i] == b) return i;
-	return -1;
-}
-static DWORD WINAPI StreamReport(void *) {
-	for (int t = 0; t < 24; t++) {
-		Sleep(5000);
-		dsh_stats st;
-		dsh_get_stats(&st);
-		port_log("sound: %lu buffers, %lu playing, %lu plays, %lu frames mixed, %lu missing data, %lu underruns\n",
-		         st.buffers, st.playing, st.plays, st.frames_mixed, st.missing_data, st.underruns);
-		for (int i = 0; i < 16; i++) {
-			PortBuffer *b = g_streams[i];
-			if (!b) continue;
-			uint32_t play = 0;
-			dsh_get_current_position(H(b), &play, NULL);
-			port_log("  stream %d: %u ch %lu Hz, %lu bytes, status %lx, cursor %lu, volume %ld, plays %ld, writes %ld, peak %ld\n",
-			         i, b->format.nChannels, (unsigned long)b->format.nSamplesPerSec, (unsigned long)b->bytes,
-			         (unsigned long)dsh_get_status(H(b)), (unsigned long)play, (long)b->volume, (long)g_streamPlays[i],
-			         (long)g_streamWrites[i], (long)g_streamPeak[i]);
-			g_streamWrites[i] = 0;
-			g_streamPeak[i] = 0;
-		}
-	}
-	return 0;
-}
-static void NotePeak(int slot, const void *p, DWORD n) {
-	const int16_t *s = (const int16_t *)p;
-	LONG peak = g_streamPeak[slot];
-	for (DWORD i = 0; i < n / 2; i++) { LONG v = s[i] < 0 ? -s[i] : s[i]; if (v > peak) peak = v; }
-	g_streamPeak[slot] = peak;
-}
-
-// diagnostic: the first calls on the stream buffers, with the time and the mixer's view after each
-static volatile LONG g_traced;
-static void Trace(PortBuffer *b, const char *what, unsigned long a, unsigned long c) {
-	int k = StreamSlot(b);
-	if (k < 0 || InterlockedIncrement(&g_traced) > 400) return;
-	uint32_t play = 0;
-	dsh_get_current_position(H(b), &play, NULL);
-	port_log("  [%9.3f] stream %d %s %lx %lx -> status %lx cursor %lu\n", Now(), k, what, a, c,
-	         (unsigned long)dsh_get_status(H(b)), (unsigned long)play);
-}
-
 static void StartOutput() {
 	dsh_init(Mem, 48000u);
 	dsh_reset();
 	port_sound_start();
-	CloseHandle(CreateThread(NULL, 0, StreamReport, NULL, 0, NULL));
 }
 
 static void MixBinsFrom(PortBuffer *b, LPCDSMIXBINS m) {
@@ -213,8 +165,8 @@ HRESULT WINAPI IDirectSound_CreateSoundBuffer(LPDIRECTSOUND p, LPCDSBUFFERDESC d
 			b->mixed = 1;
 			b->stream = b->ownsData;
 			if (b->stream) {
-				for (int i = 0; i < 16; i++) if (!g_streams[i]) { g_streams[i] = b; break; }
-				port_log("sound: stream buffer %p: %u ch %lu Hz %u bits, %lu bytes, flags %08lx\n", (void *)b,
+				static int said;
+				if (said++ < 8) port_log("sound: stream buffer %p: %u ch %lu Hz %u bits, %lu bytes, flags %08lx\n", (void *)b,
 				         b->format.nChannels, (unsigned long)b->format.nSamplesPerSec, b->format.wBitsPerSample,
 				         (unsigned long)b->bytes, (unsigned long)desc->dwFlags);
 			}
@@ -295,8 +247,6 @@ ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER b) {
 	LONG n = InterlockedDecrement(&pb->refs);
 	if (n == 0) {
 		if (pb->mixed) { dsh_stop(H(pb)); dsh_buffer_release(H(pb)); }
-		int k = StreamSlot(pb);
-		if (k >= 0) g_streams[k] = NULL;
 		if (pb->ownsData) free(pb->data);
 		free(pb);
 	}
@@ -305,7 +255,7 @@ ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER b) {
 
 HRESULT WINAPI IDirectSoundBuffer_SetFrequency(LPDIRECTSOUNDBUFFER b, DWORD f) {
 	PortBuffer *pb = B(b);
-	if (pb->mixed) { dsh_set_frequency(H(pb), f); Trace(pb, "SetFrequency", f, 0); return S_OK; }
+	if (pb->mixed) { dsh_set_frequency(H(pb), f); return S_OK; }
 	EnterCriticalSection(&g_lock);
 	DWORD pos = Cursor(pb);
 	pb->frequency = f ? f : pb->format.nSamplesPerSec;
@@ -354,11 +304,10 @@ HRESULT WINAPI IDirectSoundBuffer_SetI3DL2Source(LPDIRECTSOUNDBUFFER b, LPCDSI3D
 HRESULT WINAPI IDirectSoundBuffer_Play(LPDIRECTSOUNDBUFFER b, DWORD r1, DWORD r2, DWORD flags) {
 	(void)r1; (void)r2;
 	PortBuffer *pb = B(b);
-	{ int k = StreamSlot(pb); if (k >= 0) InterlockedIncrement(&g_streamPlays[k]); }
 	if (pb->mixed) {
 		if (flags & DSBPLAY_FROMSTART) dsh_set_current_position(H(pb), 0);
 		dsh_play(H(pb), flags);
-		Trace(pb, "Play", flags, 0);
+		
 		return S_OK;
 	}
 	EnterCriticalSection(&g_lock);
@@ -372,11 +321,7 @@ HRESULT WINAPI IDirectSoundBuffer_Play(LPDIRECTSOUNDBUFFER b, DWORD r1, DWORD r2
 
 HRESULT WINAPI IDirectSoundBuffer_Stop(LPDIRECTSOUNDBUFFER b) {
 	PortBuffer *pb = B(b);
-	if (pb->mixed) {
-		Trace(pb, "Stop (before)", 0, 0);
-		dsh_stop(H(pb));
-		return S_OK;
-	}
+	if (pb->mixed) { dsh_stop(H(pb)); return S_OK; }
 	EnterCriticalSection(&g_lock);
 	pb->startPos = Cursor(pb);
 	pb->playing = 0;
@@ -388,7 +333,6 @@ HRESULT WINAPI IDirectSoundBuffer_SetLoopRegion(LPDIRECTSOUNDBUFFER b, DWORD sta
 	B(b)->loopStart = start;
 	B(b)->loopLength = length;
 	if (B(b)->mixed) dsh_set_loop_region(H(B(b)), start, length);
-	Trace(B(b), "SetLoopRegion", start, length);
 	return S_OK;
 }
 
@@ -424,7 +368,7 @@ HRESULT WINAPI IDirectSoundBuffer_GetCurrentPosition(LPDIRECTSOUNDBUFFER b, LPDW
 
 HRESULT WINAPI IDirectSoundBuffer_SetCurrentPosition(LPDIRECTSOUNDBUFFER b, DWORD pos) {
 	PortBuffer *pb = B(b);
-	if (pb->mixed) { dsh_set_current_position(H(pb), pos); Trace(pb, "SetCurrentPosition", pos, 0); return S_OK; }
+	if (pb->mixed) { dsh_set_current_position(H(pb), pos); return S_OK; }
 	EnterCriticalSection(&g_lock);
 	Restart(pb, pb->bytes ? pos % pb->bytes : 0);
 	LeaveCriticalSection(&g_lock);
@@ -443,7 +387,7 @@ HRESULT WINAPI IDirectSoundBuffer_SetBufferData(LPDIRECTSOUNDBUFFER b, LPVOID da
 	pb->startPos = 0;
 	LeaveCriticalSection(&g_lock);
 	if (pb->mixed) dsh_set_buffer_data(H(pb), (uint32_t)(uintptr_t)data, pb->bytes);
-	Trace(pb, "SetBufferData", (unsigned long)(uintptr_t)data, bytes);
+	
 	return S_OK;
 }
 
@@ -474,14 +418,6 @@ HRESULT WINAPI IDirectSoundBuffer_Lock(LPDIRECTSOUNDBUFFER b, DWORD offset, DWOR
 // For a stream, the end of what was just written: the mixer counts the times its cursor passes it
 HRESULT WINAPI IDirectSoundBuffer_Unlock(LPDIRECTSOUNDBUFFER b, LPVOID p1, DWORD n1, LPVOID p2, DWORD n2) {
 	PortBuffer *pb = B(b);
-	{
-		int k = StreamSlot(pb);
-		if (k >= 0) {
-			InterlockedIncrement(&g_streamWrites[k]);
-			if (p1) NotePeak(k, p1, n1);
-			if (p2) NotePeak(k, p2, n2);
-		}
-	}
 	if (pb->mixed && pb->stream && pb->data) {
 		if (p2 && n2) dsh_stream_mark(H(pb), (uint32_t)((BYTE *)p2 - pb->data) + n2);
 		else if (p1 && n1) dsh_stream_mark(H(pb), (uint32_t)((BYTE *)p1 - pb->data) + n1);
