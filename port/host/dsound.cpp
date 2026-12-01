@@ -1,15 +1,18 @@
-/* port/host/dsound.cpp -- DirectSound (Xbox) for the native port, silent for now: the objects behave
-   as the Xbox's do as far as the game can see, so its sound system and CRI's ADX start and run:
-   buffers hold their data (their own or the game's, SetBufferData), Lock gives it, and a playing
-   buffer's cursor moves with time at its frequency, wrapping in its loop region and stopping at the
-   end of a one-shot, so streaming code that waits on the cursor goes on. Nothing is heard yet: the
-   mixing to the PC's audio is stage 4. The effects image is kept as bytes per effect, so what the
-   game writes with SetEffectData it reads back. */
+/* port/host/dsound.cpp -- DirectSound (Xbox) for the native port. Buffers are voices of the recomp's
+   host DirectSound mixer (xboxrecomp/src/apu/dsound_host.c, from andeecollard/jsrf-recomp, MIT): PCM and
+   Xbox ADPCM, volume, headroom, mix bins, frequency, loop regions and 3D falloff and pan against the
+   listener, mixed to 48 kHz stereo and played through SDL's audio device. Handles are the buffer
+   objects' own addresses, and the data pointers the game gives are used as they are (a 32-bit
+   process: its addresses are the Xbox's). A format the mixer refuses keeps the silent model: its
+   cursor moves with time at its frequency, so code that waits on it goes on. The effects image of
+   the audio DSP is kept as bytes per effect, so what the game writes with SetEffectData it reads
+   back; the DSP itself is not run. */
 #include <xtl.h>
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
 #include "port_log.h"
+#include "../../xboxrecomp/src/apu/dsound_host.h"
 
 struct PortSound { LONG refs; };
 static PortSound *S(LPDIRECTSOUND p) { return (PortSound *)p; }
@@ -27,6 +30,8 @@ struct PortBuffer {
 	DWORD startPos;
 	DWORD loopStart, loopLength;
 	LONG volume;
+	int mixed;          // a voice of the mixer (else the silent model below)
+	int stream;         // its data is its own (a stream CRI writes into): Unlock marks the written end
 };
 
 static CRITICAL_SECTION g_lock;
@@ -82,15 +87,39 @@ static void Restart(PortBuffer *b, DWORD pos) {
 #define EFFECT_BYTES 0x4000
 static BYTE g_effects[EFFECTS][EFFECT_BYTES];
 
+/* ---- the mixer's side ---- */
+
+static const uint8_t *Mem(uint32_t va, uint32_t len) { (void)len; return va ? (const uint8_t *)(uintptr_t)va : NULL; }
+static uint32_t H(PortBuffer *b) { return (uint32_t)(uintptr_t)b; }
+
+extern "C" void port_sound_start(void);   // sound_out.c: the device the mixer plays through
+
+static void StartOutput() {
+	dsh_init(Mem, 48000u);
+	dsh_reset();
+	port_sound_start();
+}
+
+static void MixBinsFrom(PortBuffer *b, LPCDSMIXBINS m) {
+	if (!b->mixed || !m) return;
+	uint32_t n = m->dwMixBinCount, bins[DSH_MIXBIN_MAX];
+	int32_t vols[DSH_MIXBIN_MAX];
+	if (n > DSH_MIXBIN_MAX) n = DSH_MIXBIN_MAX;
+	for (uint32_t i = 0; i < n && m->lpMixBinVolumePairs; i++) {
+		bins[i] = m->lpMixBinVolumePairs[i].dwMixBin;
+		vols[i] = m->lpMixBinVolumePairs[i].lVolume;
+	}
+	dsh_set_mixbins(H(b), m->lpMixBinVolumePairs ? n : 0u, bins, vols);
+}
+
 extern "C" {
 
 HRESULT WINAPI DirectSoundCreate(LPVOID guid, LPDIRECTSOUND *pp, LPUNKNOWN outer) {
 	(void)guid; (void)outer;
 	Init();
 	static PortSound s_sound;
-	s_sound.refs++;
+	if (s_sound.refs++ == 0) StartOutput();
 	*pp = (LPDIRECTSOUND)&s_sound;
-	port_log("sound: DirectSound up (silent: no mixing yet)\n");
 	return S_OK;
 }
 
@@ -124,6 +153,25 @@ HRESULT WINAPI IDirectSound_CreateSoundBuffer(LPDIRECTSOUND p, LPCDSBUFFERDESC d
 		b->data = (BYTE *)calloc(1, b->bytes);
 		if (!b->data) { free(b); *pp = NULL; return E_OUTOFMEMORY; }
 		b->ownsData = 1;
+	}
+	if (desc->lpwfxFormat) {
+		dsh_format f;
+		f.tag = b->format.wFormatTag;
+		f.channels = b->format.nChannels;
+		f.rate = b->format.nSamplesPerSec;
+		f.bits = b->format.wBitsPerSample;
+		f.block_align = b->format.nBlockAlign;
+		if (dsh_buffer_create(H(b), &f, (uint32_t)(uintptr_t)b->data, b->bytes) == 0) {
+			b->mixed = 1;
+			b->stream = b->ownsData;
+			MixBinsFrom(b, desc->lpMixBins);
+			dsh_set_3d(H(b), (desc->dwFlags & DSBCAPS_CTRL3D) != 0);
+		} else {
+			static int said;
+			if (said++ < 8)
+				port_log("sound: format %04x, %u channel(s), %lu Hz, %u bits not mixed (silent)\n", f.tag, f.channels,
+				         (unsigned long)f.rate, f.bits);
+		}
 	}
 	*pp = (LPDIRECTSOUNDBUFFER)b;
 	return S_OK;
@@ -160,13 +208,28 @@ HRESULT WINAPI IDirectSound_SetEffectData(LPDIRECTSOUND p, DWORD effect, DWORD o
 
 HRESULT WINAPI IDirectSound_CommitEffectData(LPDIRECTSOUND p) { (void)p; return S_OK; }
 HRESULT WINAPI IDirectSound_SetMixBinHeadroom(LPDIRECTSOUND p, DWORD bin, DWORD headroom) { (void)p; (void)bin; (void)headroom; return S_OK; }
-HRESULT WINAPI IDirectSound_SetAllParameters(LPDIRECTSOUND p, LPCDS3DLISTENER l, DWORD apply) { (void)p; (void)l; (void)apply; return S_OK; }
-HRESULT WINAPI IDirectSound_SetOrientation(LPDIRECTSOUND p, FLOAT a, FLOAT b, FLOAT c, FLOAT d, FLOAT e, FLOAT f, DWORD apply) { (void)p; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)apply; return S_OK; }
-HRESULT WINAPI IDirectSound_SetPosition(LPDIRECTSOUND p, FLOAT x, FLOAT y, FLOAT z, DWORD apply) { (void)p; (void)x; (void)y; (void)z; (void)apply; return S_OK; }
+
+// The listener: deferred and immediate settings both apply at once (the game commits every frame)
+HRESULT WINAPI IDirectSound_SetAllParameters(LPDIRECTSOUND p, LPCDS3DLISTENER l, DWORD apply) {
+	(void)p; (void)apply;
+	if (l) {
+		dsh_set_listener_position(l->vPosition.x, l->vPosition.y, l->vPosition.z);
+		dsh_set_listener_orientation(l->vOrientFront.x, l->vOrientFront.y, l->vOrientFront.z,
+		                             l->vOrientTop.x, l->vOrientTop.y, l->vOrientTop.z);
+		dsh_set_listener_factors(l->flDistanceFactor, l->flRolloffFactor);
+	}
+	return S_OK;
+}
+HRESULT WINAPI IDirectSound_SetOrientation(LPDIRECTSOUND p, FLOAT a, FLOAT b, FLOAT c, FLOAT d, FLOAT e, FLOAT f, DWORD apply) {
+	(void)p; (void)apply;
+	dsh_set_listener_orientation(a, b, c, d, e, f);
+	return S_OK;
+}
+HRESULT WINAPI IDirectSound_SetPosition(LPDIRECTSOUND p, FLOAT x, FLOAT y, FLOAT z, DWORD apply) { (void)p; (void)apply; dsh_set_listener_position(x, y, z); return S_OK; }
 HRESULT WINAPI IDirectSound_SetVelocity(LPDIRECTSOUND p, FLOAT x, FLOAT y, FLOAT z, DWORD apply) { (void)p; (void)x; (void)y; (void)z; (void)apply; return S_OK; }
-HRESULT WINAPI IDirectSound_SetDistanceFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)f; (void)apply; return S_OK; }
+HRESULT WINAPI IDirectSound_SetDistanceFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)apply; dsh_set_listener_factors(f, -1.0f); return S_OK; }
 HRESULT WINAPI IDirectSound_SetDopplerFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)f; (void)apply; return S_OK; }
-HRESULT WINAPI IDirectSound_SetRolloffFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)f; (void)apply; return S_OK; }
+HRESULT WINAPI IDirectSound_SetRolloffFactor(LPDIRECTSOUND p, FLOAT f, DWORD apply) { (void)p; (void)apply; dsh_set_listener_factors(-1.0f, f); return S_OK; }
 HRESULT WINAPI IDirectSound_SetI3DL2Listener(LPDIRECTSOUND p, LPCDSI3DL2LISTENER l, DWORD apply) { (void)p; (void)l; (void)apply; return S_OK; }
 HRESULT WINAPI IDirectSound_CommitDeferredSettings(LPDIRECTSOUND p) { (void)p; return S_OK; }
 
@@ -177,6 +240,7 @@ ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER b) {
 	PortBuffer *pb = B(b);
 	LONG n = InterlockedDecrement(&pb->refs);
 	if (n == 0) {
+		if (pb->mixed) { dsh_stop(H(pb)); dsh_buffer_release(H(pb)); }
 		if (pb->ownsData) free(pb->data);
 		free(pb);
 	}
@@ -185,6 +249,7 @@ ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER b) {
 
 HRESULT WINAPI IDirectSoundBuffer_SetFrequency(LPDIRECTSOUNDBUFFER b, DWORD f) {
 	PortBuffer *pb = B(b);
+	if (pb->mixed) { dsh_set_frequency(H(pb), f); return S_OK; }
 	EnterCriticalSection(&g_lock);
 	DWORD pos = Cursor(pb);
 	pb->frequency = f ? f : pb->format.nSamplesPerSec;
@@ -193,23 +258,37 @@ HRESULT WINAPI IDirectSoundBuffer_SetFrequency(LPDIRECTSOUNDBUFFER b, DWORD f) {
 	return S_OK;
 }
 
-HRESULT WINAPI IDirectSoundBuffer_SetVolume(LPDIRECTSOUNDBUFFER b, LONG v) { B(b)->volume = v; return S_OK; }
+HRESULT WINAPI IDirectSoundBuffer_SetVolume(LPDIRECTSOUNDBUFFER b, LONG v) {
+	B(b)->volume = v;
+	if (B(b)->mixed) dsh_set_volume(H(B(b)), v);
+	return S_OK;
+}
 HRESULT WINAPI IDirectSoundBuffer_SetPitch(LPDIRECTSOUNDBUFFER b, LONG p) { (void)b; (void)p; return S_OK; }
-HRESULT WINAPI IDirectSoundBuffer_SetHeadroom(LPDIRECTSOUNDBUFFER b, DWORD h) { (void)b; (void)h; return S_OK; }
+HRESULT WINAPI IDirectSoundBuffer_SetHeadroom(LPDIRECTSOUNDBUFFER b, DWORD h) { if (B(b)->mixed) dsh_set_headroom(H(B(b)), h); return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetLFO(LPDIRECTSOUNDBUFFER b, LPCDSLFODESC d) { (void)b; (void)d; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetEG(LPDIRECTSOUNDBUFFER b, LPCDSENVELOPEDESC d) { (void)b; (void)d; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetFilter(LPDIRECTSOUNDBUFFER b, LPCDSFILTERDESC d) { (void)b; (void)d; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetOutputBuffer(LPDIRECTSOUNDBUFFER b, LPDIRECTSOUNDBUFFER o) { (void)b; (void)o; return S_OK; }
-HRESULT WINAPI IDirectSoundBuffer_SetMixBins(LPDIRECTSOUNDBUFFER b, LPCDSMIXBINS m) { (void)b; (void)m; return S_OK; }
-HRESULT WINAPI IDirectSoundBuffer_SetMixBinVolumes(LPDIRECTSOUNDBUFFER b, LPCDSMIXBINS m) { (void)b; (void)m; return S_OK; }
-HRESULT WINAPI IDirectSoundBuffer_SetAllParameters(LPDIRECTSOUNDBUFFER b, LPCDS3DBUFFER d, DWORD a) { (void)b; (void)d; (void)a; return S_OK; }
+HRESULT WINAPI IDirectSoundBuffer_SetMixBins(LPDIRECTSOUNDBUFFER b, LPCDSMIXBINS m) { MixBinsFrom(B(b), m); return S_OK; }
+HRESULT WINAPI IDirectSoundBuffer_SetMixBinVolumes(LPDIRECTSOUNDBUFFER b, LPCDSMIXBINS m) { MixBinsFrom(B(b), m); return S_OK; }
+
+// 3D: position, distances and mode; cones, velocity and doppler are not modelled
+HRESULT WINAPI IDirectSoundBuffer_SetAllParameters(LPDIRECTSOUNDBUFFER b, LPCDS3DBUFFER d, DWORD a) {
+	(void)a;
+	if (B(b)->mixed && d) {
+		dsh_set_3d_position(H(B(b)), d->vPosition.x, d->vPosition.y, d->vPosition.z);
+		dsh_set_3d_distances(H(B(b)), d->flMinDistance, d->flMaxDistance);
+		dsh_set_3d_mode(H(B(b)), d->dwMode);
+	}
+	return S_OK;
+}
 HRESULT WINAPI IDirectSoundBuffer_SetConeAngles(LPDIRECTSOUNDBUFFER b, DWORD i, DWORD o, DWORD a) { (void)b; (void)i; (void)o; (void)a; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetConeOrientation(LPDIRECTSOUNDBUFFER b, FLOAT x, FLOAT y, FLOAT z, DWORD a) { (void)b; (void)x; (void)y; (void)z; (void)a; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetConeOutsideVolume(LPDIRECTSOUNDBUFFER b, LONG v, DWORD a) { (void)b; (void)v; (void)a; return S_OK; }
-HRESULT WINAPI IDirectSoundBuffer_SetMaxDistance(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)b; (void)f; (void)a; return S_OK; }
-HRESULT WINAPI IDirectSoundBuffer_SetMinDistance(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)b; (void)f; (void)a; return S_OK; }
-HRESULT WINAPI IDirectSoundBuffer_SetMode(LPDIRECTSOUNDBUFFER b, DWORD m, DWORD a) { (void)b; (void)m; (void)a; return S_OK; }
-HRESULT WINAPI IDirectSoundBuffer_SetPosition(LPDIRECTSOUNDBUFFER b, FLOAT x, FLOAT y, FLOAT z, DWORD a) { (void)b; (void)x; (void)y; (void)z; (void)a; return S_OK; }
+HRESULT WINAPI IDirectSoundBuffer_SetMaxDistance(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)a; if (B(b)->mixed) dsh_set_3d_distances(H(B(b)), -1.0f, f); return S_OK; }
+HRESULT WINAPI IDirectSoundBuffer_SetMinDistance(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)a; if (B(b)->mixed) dsh_set_3d_distances(H(B(b)), f, -1.0f); return S_OK; }
+HRESULT WINAPI IDirectSoundBuffer_SetMode(LPDIRECTSOUNDBUFFER b, DWORD m, DWORD a) { (void)a; if (B(b)->mixed) dsh_set_3d_mode(H(B(b)), m); return S_OK; }
+HRESULT WINAPI IDirectSoundBuffer_SetPosition(LPDIRECTSOUNDBUFFER b, FLOAT x, FLOAT y, FLOAT z, DWORD a) { (void)a; if (B(b)->mixed) dsh_set_3d_position(H(B(b)), x, y, z); return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetVelocity(LPDIRECTSOUNDBUFFER b, FLOAT x, FLOAT y, FLOAT z, DWORD a) { (void)b; (void)x; (void)y; (void)z; (void)a; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetDistanceFactor(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)b; (void)f; (void)a; return S_OK; }
 HRESULT WINAPI IDirectSoundBuffer_SetDopplerFactor(LPDIRECTSOUNDBUFFER b, FLOAT f, DWORD a) { (void)b; (void)f; (void)a; return S_OK; }
@@ -219,6 +298,11 @@ HRESULT WINAPI IDirectSoundBuffer_SetI3DL2Source(LPDIRECTSOUNDBUFFER b, LPCDSI3D
 HRESULT WINAPI IDirectSoundBuffer_Play(LPDIRECTSOUNDBUFFER b, DWORD r1, DWORD r2, DWORD flags) {
 	(void)r1; (void)r2;
 	PortBuffer *pb = B(b);
+	if (pb->mixed) {
+		if (flags & DSBPLAY_FROMSTART) dsh_set_current_position(H(pb), 0);
+		dsh_play(H(pb), flags);
+		return S_OK;
+	}
 	EnterCriticalSection(&g_lock);
 	DWORD pos = (flags & DSBPLAY_FROMSTART) ? 0 : Cursor(pb);
 	pb->looping = (flags & DSBPLAY_LOOPING) != 0;
@@ -230,6 +314,7 @@ HRESULT WINAPI IDirectSoundBuffer_Play(LPDIRECTSOUNDBUFFER b, DWORD r1, DWORD r2
 
 HRESULT WINAPI IDirectSoundBuffer_Stop(LPDIRECTSOUNDBUFFER b) {
 	PortBuffer *pb = B(b);
+	if (pb->mixed) { dsh_stop(H(pb)); return S_OK; }
 	EnterCriticalSection(&g_lock);
 	pb->startPos = Cursor(pb);
 	pb->playing = 0;
@@ -240,11 +325,13 @@ HRESULT WINAPI IDirectSoundBuffer_Stop(LPDIRECTSOUNDBUFFER b) {
 HRESULT WINAPI IDirectSoundBuffer_SetLoopRegion(LPDIRECTSOUNDBUFFER b, DWORD start, DWORD length) {
 	B(b)->loopStart = start;
 	B(b)->loopLength = length;
+	if (B(b)->mixed) dsh_set_loop_region(H(B(b)), start, length);
 	return S_OK;
 }
 
 HRESULT WINAPI IDirectSoundBuffer_GetStatus(LPDIRECTSOUNDBUFFER b, LPDWORD status) {
 	PortBuffer *pb = B(b);
+	if (pb->mixed) { *status = dsh_get_status(H(pb)); return S_OK; }
 	EnterCriticalSection(&g_lock);
 	Cursor(pb);
 	*status = pb->playing ? (DSBSTATUS_PLAYING | (pb->looping ? DSBSTATUS_LOOPING : 0)) : 0;
@@ -254,6 +341,13 @@ HRESULT WINAPI IDirectSoundBuffer_GetStatus(LPDIRECTSOUNDBUFFER b, LPDWORD statu
 
 HRESULT WINAPI IDirectSoundBuffer_GetCurrentPosition(LPDIRECTSOUNDBUFFER b, LPDWORD play, LPDWORD write) {
 	PortBuffer *pb = B(b);
+	if (pb->mixed) {
+		uint32_t p = 0, w = 0;
+		dsh_get_current_position(H(pb), &p, &w);
+		if (play) *play = p;
+		if (write) *write = w;
+		return S_OK;
+	}
 	EnterCriticalSection(&g_lock);
 	DWORD pos = Cursor(pb);
 	LeaveCriticalSection(&g_lock);
@@ -267,6 +361,7 @@ HRESULT WINAPI IDirectSoundBuffer_GetCurrentPosition(LPDIRECTSOUNDBUFFER b, LPDW
 
 HRESULT WINAPI IDirectSoundBuffer_SetCurrentPosition(LPDIRECTSOUNDBUFFER b, DWORD pos) {
 	PortBuffer *pb = B(b);
+	if (pb->mixed) { dsh_set_current_position(H(pb), pos); return S_OK; }
 	EnterCriticalSection(&g_lock);
 	Restart(pb, pb->bytes ? pos % pb->bytes : 0);
 	LeaveCriticalSection(&g_lock);
@@ -278,11 +373,13 @@ HRESULT WINAPI IDirectSoundBuffer_SetBufferData(LPDIRECTSOUNDBUFFER b, LPVOID da
 	EnterCriticalSection(&g_lock);
 	if (pb->ownsData) free(pb->data);
 	pb->ownsData = 0;
+	pb->stream = 0;
 	pb->data = (BYTE *)data;
 	pb->bytes = data ? bytes : 0;
 	pb->playing = 0;
 	pb->startPos = 0;
 	LeaveCriticalSection(&g_lock);
+	if (pb->mixed) dsh_set_buffer_data(H(pb), (uint32_t)(uintptr_t)data, pb->bytes);
 	return S_OK;
 }
 
@@ -310,8 +407,13 @@ HRESULT WINAPI IDirectSoundBuffer_Lock(LPDIRECTSOUNDBUFFER b, DWORD offset, DWOR
 	return S_OK;
 }
 
+// For a stream, the end of what was just written: the mixer counts the times its cursor passes it
 HRESULT WINAPI IDirectSoundBuffer_Unlock(LPDIRECTSOUNDBUFFER b, LPVOID p1, DWORD n1, LPVOID p2, DWORD n2) {
-	(void)b; (void)p1; (void)n1; (void)p2; (void)n2;
+	PortBuffer *pb = B(b);
+	if (pb->mixed && pb->stream && pb->data) {
+		if (p2 && n2) dsh_stream_mark(H(pb), (uint32_t)((BYTE *)p2 - pb->data) + n2);
+		else if (p1 && n1) dsh_stream_mark(H(pb), (uint32_t)((BYTE *)p1 - pb->data) + n1);
+	}
 	return S_OK;
 }
 
