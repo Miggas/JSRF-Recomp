@@ -130,6 +130,17 @@ static void NotePeak(int slot, const void *p, DWORD n) {
 	g_streamPeak[slot] = peak;
 }
 
+// diagnostic: the first calls on the stream buffers, with the time and the mixer's view after each
+static volatile LONG g_traced;
+static void Trace(PortBuffer *b, const char *what, unsigned long a, unsigned long c) {
+	int k = StreamSlot(b);
+	if (k < 0 || InterlockedIncrement(&g_traced) > 400) return;
+	uint32_t play = 0;
+	dsh_get_current_position(H(b), &play, NULL);
+	port_log("  [%9.3f] stream %d %s %lx %lx -> status %lx cursor %lu\n", Now(), k, what, a, c,
+	         (unsigned long)dsh_get_status(H(b)), (unsigned long)play);
+}
+
 static void StartOutput() {
 	dsh_init(Mem, 48000u);
 	dsh_reset();
@@ -294,7 +305,7 @@ ULONG WINAPI IDirectSoundBuffer_Release(LPDIRECTSOUNDBUFFER b) {
 
 HRESULT WINAPI IDirectSoundBuffer_SetFrequency(LPDIRECTSOUNDBUFFER b, DWORD f) {
 	PortBuffer *pb = B(b);
-	if (pb->mixed) { dsh_set_frequency(H(pb), f); return S_OK; }
+	if (pb->mixed) { dsh_set_frequency(H(pb), f); Trace(pb, "SetFrequency", f, 0); return S_OK; }
 	EnterCriticalSection(&g_lock);
 	DWORD pos = Cursor(pb);
 	pb->frequency = f ? f : pb->format.nSamplesPerSec;
@@ -306,6 +317,7 @@ HRESULT WINAPI IDirectSoundBuffer_SetFrequency(LPDIRECTSOUNDBUFFER b, DWORD f) {
 HRESULT WINAPI IDirectSoundBuffer_SetVolume(LPDIRECTSOUNDBUFFER b, LONG v) {
 	B(b)->volume = v;
 	if (B(b)->mixed) dsh_set_volume(H(B(b)), v);
+	Trace(B(b), "SetVolume", (unsigned long)v, 0);
 	return S_OK;
 }
 HRESULT WINAPI IDirectSoundBuffer_SetPitch(LPDIRECTSOUNDBUFFER b, LONG p) { (void)b; (void)p; return S_OK; }
@@ -347,6 +359,7 @@ HRESULT WINAPI IDirectSoundBuffer_Play(LPDIRECTSOUNDBUFFER b, DWORD r1, DWORD r2
 	if (pb->mixed) {
 		if (flags & DSBPLAY_FROMSTART) dsh_set_current_position(H(pb), 0);
 		dsh_play(H(pb), flags);
+		Trace(pb, "Play", flags, 0);
 		return S_OK;
 	}
 	EnterCriticalSection(&g_lock);
@@ -360,7 +373,11 @@ HRESULT WINAPI IDirectSoundBuffer_Play(LPDIRECTSOUNDBUFFER b, DWORD r1, DWORD r2
 
 HRESULT WINAPI IDirectSoundBuffer_Stop(LPDIRECTSOUNDBUFFER b) {
 	PortBuffer *pb = B(b);
-	if (pb->mixed) { dsh_stop(H(pb)); return S_OK; }
+	if (pb->mixed) {
+		Trace(pb, "Stop (before)", 0, 0);
+		dsh_stop(H(pb));
+		return S_OK;
+	}
 	EnterCriticalSection(&g_lock);
 	pb->startPos = Cursor(pb);
 	pb->playing = 0;
@@ -372,6 +389,7 @@ HRESULT WINAPI IDirectSoundBuffer_SetLoopRegion(LPDIRECTSOUNDBUFFER b, DWORD sta
 	B(b)->loopStart = start;
 	B(b)->loopLength = length;
 	if (B(b)->mixed) dsh_set_loop_region(H(B(b)), start, length);
+	Trace(B(b), "SetLoopRegion", start, length);
 	return S_OK;
 }
 
@@ -407,7 +425,7 @@ HRESULT WINAPI IDirectSoundBuffer_GetCurrentPosition(LPDIRECTSOUNDBUFFER b, LPDW
 
 HRESULT WINAPI IDirectSoundBuffer_SetCurrentPosition(LPDIRECTSOUNDBUFFER b, DWORD pos) {
 	PortBuffer *pb = B(b);
-	if (pb->mixed) { dsh_set_current_position(H(pb), pos); return S_OK; }
+	if (pb->mixed) { dsh_set_current_position(H(pb), pos); Trace(pb, "SetCurrentPosition", pos, 0); return S_OK; }
 	EnterCriticalSection(&g_lock);
 	Restart(pb, pb->bytes ? pos % pb->bytes : 0);
 	LeaveCriticalSection(&g_lock);
@@ -426,6 +444,7 @@ HRESULT WINAPI IDirectSoundBuffer_SetBufferData(LPDIRECTSOUNDBUFFER b, LPVOID da
 	pb->startPos = 0;
 	LeaveCriticalSection(&g_lock);
 	if (pb->mixed) dsh_set_buffer_data(H(pb), (uint32_t)(uintptr_t)data, pb->bytes);
+	Trace(pb, "SetBufferData", (unsigned long)(uintptr_t)data, bytes);
 	return S_OK;
 }
 
@@ -459,6 +478,7 @@ HRESULT WINAPI IDirectSoundBuffer_Unlock(LPDIRECTSOUNDBUFFER b, LPVOID p1, DWORD
 	{
 		int k = StreamSlot(pb);
 		if (k >= 0) {
+			Trace(pb, "write", p1 ? (unsigned long)((BYTE *)p1 - pb->data) : 0, n1 + n2);
 			InterlockedIncrement(&g_streamWrites[k]);
 			if (p1) NotePeak(k, p1, n1);
 			if (p2) NotePeak(k, p2, n2);
