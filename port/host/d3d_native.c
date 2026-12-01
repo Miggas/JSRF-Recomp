@@ -13,8 +13,8 @@
    What is taken so far: the textures of the four stages (address, format, size, filter, address
    modes, enable), the colour and depth surfaces and their clip (multisampling, scissors),
    the raster state (depth, stencil, blend, colour mask, cull, alpha test, polygon offset), the fog
-   colour, and the register combiners when a pixel shader is set (with the library's own final
-   combiner when the shader leaves it). Textures, the fixed-function combiners and the vertex side follow.
+   colour, and the register combiners: a pixel shader's (with the library's own final combiner
+   when the shader leaves it), or the fixed-function texture stages built into combiner stages. Textures, the fixed-function combiners and the vertex side follow.
 
    RECOMP_D3D_NATIVE=0 turns it off. */
 #include <stdint.h>
@@ -172,7 +172,8 @@ static void build_texture(void *dev, int stage, NvGlTexture *g)
         } else
             minf = magf = 2;
     }
-    lod = (int)lrintf(256.0f * (F(ts[TS_MIPMAPLODBIAS]) + DEV_F32(dev, DEV_SSLODBIAS)));
+    /* the library's Round: + 0.5, then the fraction dropped (towards zero) */
+    lod = (int)(256.0f * (F(ts[TS_MIPMAPLODBIAS]) + DEV_F32(dev, DEV_SSLODBIAS)) + 0.5f);
     if (lod < -0x1000) lod = -0x1000;
     if (lod > 0xfff) lod = 0xfff;
     color_sign = ts[TS_COLOROP] >= 25 ? 0xc0000000u : ts[TS_COLORSIGN];
@@ -205,6 +206,151 @@ static void build_texture(void *dev, int stage, NvGlTexture *g)
     if (!g->cube)
         g->face_stride = 0;
     g->valid = g->offset && g->width && g->height && (g->normalised || g->pitch);
+}
+
+/* ---- the fixed-function texture stages as register combiners (no pixel shader) ----
+   Each enabled stage is a combiner stage, colour and alpha alike: A*B + C*D into the result
+   register (R0, or the temp register R1 with RESULTARG TEMP). An input word is source (bits 0-3),
+   alpha (bit 4) and mapping (bits 5-7: 1 = unsigned invert, 2 = expand normal); A is the top byte
+   of the input word, D the bottom. Sources: 1 the texture factor, 4 diffuse, 5 specular, 8+i
+   texture i, 0xC the previous stage's result (R0), 0xD the temp register. */
+enum { TS_COLORARG0 = 13, TS_COLORARG1, TS_COLORARG2, TS_ALPHAOP, TS_ALPHAARG0, TS_ALPHAARG1,
+       TS_ALPHAARG2, TS_RESULTARG };
+enum { RS_POINTSPRITEENABLE = 108, RS_TEXTUREFACTOR = 129 };
+enum { IN_A = 24, IN_B = 16, IN_C = 8, IN_D = 0 };
+#define M_INVERT 0x20      /* unsigned invert: 1 - x */
+#define M_EXPAND 0x40      /* expand normal: 2x - 1 */
+#define M_ALPHA  0x10
+
+typedef struct { int stage, first, alpha, missing; uint32_t needs_specular; void *dev; } FfCtx;
+
+/* one input: a D3DTA argument (with its COMPLEMENT 0x10 and ALPHAREPLICATE 0x20 bits), or a
+   constant one (arg -1: 1, arg -2: -1); inv / rep / expand as the operation asks */
+static uint32_t ff_in(FfCtx *c, int slot, int arg, int inv, int rep, int expand)
+{
+    uint32_t v;
+    if (arg < 0)
+        v = arg == -1 ? M_INVERT : M_EXPAND;    /* 1 - 0, and 2*0 - 1 */
+    else {
+        switch (arg & 0xF) {
+        case 2: {                             /* TEXTURE */
+            const void *t = ((void **)((uint8_t *)c->dev + DEV_TEXTURES))[c->stage];
+            if (!t) { c->missing = 1; v = 0; } else v = 8 + (uint32_t)c->stage;
+            break;
+        }
+        case 3: v = 0x1; break;                /* TFACTOR */
+        case 4: v = 0x5; c->needs_specular = 1; break;   /* SPECULAR */
+        case 5: v = 0xD; break;                /* TEMP */
+        case 1: if (!c->first) { v = 0xC; break; }       /* CURRENT; on the first stage, diffuse */
+        /* fall through */
+        default: v = 0x4; break;               /* DIFFUSE */
+        }
+        if (rep || c->alpha || (arg & 0x20)) v |= M_ALPHA;
+        if ((inv != 0) != ((arg & 0x10) != 0)) v |= M_INVERT;
+        if (expand) v |= M_EXPAND;
+    }
+    return v << slot;
+}
+
+/* one half (colour or alpha) of a stage: the input word, and the output word (*ocw, which comes
+   in holding the result register); 0 when the op leaves the half off */
+static uint32_t ff_half(FfCtx *c, uint32_t op, int a0, int a1, int a2, uint32_t *ocw, int *dot)
+{
+    switch (op) {
+    case 1:                                    /* DISABLE (an alpha op, the colour one on) */
+        *ocw = 0;
+        return 0;
+    case 2: return ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, -1, 0, 0, 0);            /* SELECTARG1 */
+    case 3: return ff_in(c, IN_C, -1, 0, 0, 0) | ff_in(c, IN_D, a2, 0, 0, 0);            /* SELECTARG2 */
+    case 6: *ocw |= 0x20000;                   /* MODULATE4X */
+        return ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, a2, 0, 0, 0);
+    case 5: *ocw |= 0x10000;                   /* MODULATE2X */
+    /* fall through */
+    case 4: return ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, a2, 0, 0, 0);            /* MODULATE */
+    case 9: *ocw |= 0x18000;                   /* ADDSIGNED2X (then ADDSIGNED's bias too) */
+    /* fall through */
+    case 8: *ocw |= 0x8000;                    /* ADDSIGNED */
+    /* fall through */
+    case 7: return ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, -1, 0, 0, 0)            /* ADD */
+                 | ff_in(c, IN_C, -1, 0, 0, 0) | ff_in(c, IN_D, a2, 0, 0, 0);
+    case 10: return ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, -1, 0, 0, 0)           /* SUBTRACT */
+                  | ff_in(c, IN_C, -2, 0, 0, 0) | ff_in(c, IN_D, a2, 0, 0, 0);
+    case 11: return ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, -1, 0, 0, 0)           /* ADDSMOOTH */
+                  | ff_in(c, IN_C, a1, 1, 0, 0) | ff_in(c, IN_D, a2, 0, 0, 0);
+    case 12: case 13: case 14: case 15: {      /* BLEND{DIFFUSE,CURRENT,TEXTURE,FACTOR}ALPHA */
+        int w = (int)(op - 12);                /* DIFFUSE 0, CURRENT 1, TEXTURE 2, TFACTOR 3 */
+        return ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, w, 0, 1, 0)
+             | ff_in(c, IN_C, w, 1, 1, 0) | ff_in(c, IN_D, a2, 0, 0, 0);
+    }
+    case 16: return ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, -1, 0, 0, 0)           /* BLENDTEXTUREALPHAPM */
+                  | ff_in(c, IN_C, 2, 1, 1, 0) | ff_in(c, IN_D, a2, 0, 0, 0);
+    case 17:                                   /* PREMODULATE */
+        return c->first ? ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, 2, 0, 0, 0)
+                        : ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, -1, 0, 0, 0);
+    case 18: case 20:                          /* MODULATE(INV)ALPHA_ADDCOLOR */
+        return ff_in(c, IN_A, a1, 0, 0, 0) | ff_in(c, IN_B, -1, 0, 0, 0)
+             | ff_in(c, IN_C, a1, op == 20, 1, 0) | ff_in(c, IN_D, a2, 0, 0, 0);
+    case 19: case 21:                          /* MODULATE(INV)COLOR_ADDALPHA */
+        return ff_in(c, IN_A, a1, op == 21, 0, 0) | ff_in(c, IN_B, a2, 0, 0, 0)
+             | ff_in(c, IN_C, a1, 0, 1, 0) | ff_in(c, IN_D, -1, 0, 0, 0);
+    case 25: case 26:                          /* BUMPENVMAP(LUMINANCE): the stage passes current on */
+        return ff_in(c, IN_A, 1, 0, 0, 0) | ff_in(c, IN_B, -1, 0, 0, 0);
+    case 22:                                   /* DOTPRODUCT3: into all four channels, no alpha half */
+        *ocw = (*ocw >> 4) | 0x00082000;
+        *dot = 1;
+        return ff_in(c, IN_A, a1, 0, 0, 1) | ff_in(c, IN_B, a2, 0, 0, 1);
+    case 23: return ff_in(c, IN_A, a0, 0, 0, 0) | ff_in(c, IN_B, -1, 0, 0, 0)           /* MULTIPLYADD */
+                  | ff_in(c, IN_C, a1, 0, 0, 0) | ff_in(c, IN_D, a2, 0, 0, 0);
+    case 24: return ff_in(c, IN_A, a0, 0, 0, 0) | ff_in(c, IN_B, a1, 0, 0, 0)           /* LERP */
+                  | ff_in(c, IN_C, a0, 1, 0, 0) | ff_in(c, IN_D, a2, 0, 0, 0);
+    default: return 0;
+    }
+}
+
+static void build_ff_combiners(void *dev, Nv2aCombiner *rc)
+{
+    const uint32_t *rs = D3D__RenderState;
+    int start = rs[RS_POINTSPRITEENABLE] ? 3 : 0, stage, used = 0;
+    FfCtx c;
+    uint32_t i;
+
+    memset(&c, 0, sizeof c);
+    c.dev = dev;
+    for (stage = start; stage < 4; stage++) {
+        const uint32_t *ts = D3D__TextureState[stage];
+        uint32_t res = ts[TS_RESULTARG] == 5 ? 0x0d00u : 0x0c00u;
+        int k = used, dot = 0, half;
+        c.stage = stage;
+        c.first = stage == start;
+        if (ts[TS_COLOROP] == 1) {
+            if (c.first) {                     /* nothing enabled: diffuse through one stage */
+                rc->color_icw[k] = (0x4u << 24) | (M_INVERT << 16);
+                rc->alpha_icw[k] = rc->color_icw[k] | (M_ALPHA << 24);
+                rc->color_ocw[k] = rc->alpha_ocw[k] = res;
+                used++;
+            }
+            break;
+        }
+        for (half = 0; half < 2 && !dot; half++) {
+            uint32_t op = half ? ts[TS_ALPHAOP] : ts[TS_COLOROP], ocw = res, icw;
+            int base = half ? TS_ALPHAARG0 : TS_COLORARG0;
+            c.alpha = half;
+            c.missing = 0;
+            if (half && op == 1 && c.first) {  /* first stage, alpha off: diffuse alpha */
+                icw = (0x4u << 24) | (M_INVERT << 16) | (M_ALPHA << 24);
+            } else {
+                icw = ff_half(&c, op, (int)ts[base], (int)ts[base + 1], (int)ts[base + 2], &ocw, &dot);
+                if (c.missing)                 /* an argument names an empty texture: current */
+                    icw = ((c.first ? 0x4u : 0xCu) << 24) | (M_INVERT << 16) | (half ? M_ALPHA << 24 : 0);
+            }
+            if (half) { rc->alpha_icw[k] = icw; rc->alpha_ocw[k] = ocw; }
+            else { rc->color_icw[k] = icw; rc->color_ocw[k] = ocw; }
+        }
+        used++;
+    }
+    rc->control = (uint32_t)used;
+    for (i = 0; i < 8; i++)
+        rc->factor0[i] = rc->factor1[i] = rs[RS_TEXTUREFACTOR];
 }
 
 static int build_state(void *dev, NvGlState *st)
@@ -314,9 +460,10 @@ static int build_state(void *dev, NvGlState *st)
     }
     for (i = 0; i < 4; i++)
         build_texture(dev, (int)i, &st->tex[i]);
-    /* A pixel shader's combiner registers are render states 0-56, pushed as they are */
-    st->rc_seen = DEV_PTR(dev, DEV_PIXELSHADER) != NULL;
-    if (st->rc_seen) {
+    /* A pixel shader's combiner registers are render states 0-56, pushed as they are; without
+       one the library builds them from the texture stages */
+    st->rc_seen = 1;
+    if (DEV_PTR(dev, DEV_PIXELSHADER) != NULL) {
         for (i = 0; i < 8; i++) {
             st->rc.alpha_icw[i] = rs[0 + i];
             st->rc.factor0[i] = rs[10 + i];
@@ -325,23 +472,24 @@ static int build_state(void *dev, NvGlState *st)
             st->rc.color_icw[i] = rs[34 + i];
             st->rc.color_ocw[i] = rs[45 + i];
         }
-        /* the final combiner is the shader's only when it uses the specular/fog stage; otherwise
-           the library sets its own (fog, or diffuse plus specular) */
-        if (DEV_U32(dev, DEV_SHADERSPECFOG)) {
-            st->rc.final0 = rs[8];
-            st->rc.final1 = rs[9];
-        } else {
-            if (rs[RS_FOGENABLE])
-                st->rc.final0 = 0x130c0300u + (rs[RS_SPECULARENABLE] ? 0x20000u : 0);
-            else
-                st->rc.final0 = rs[RS_SPECULARENABLE] ? 0xeu : 0xcu;
-            st->rc.final1 = 0x1c80u;
-        }
         st->rc.final_c0 = rs[43];
         st->rc.final_c1 = rs[44];
         st->rc.control = rs[53];
         st->rc.other_input = rs[56];
         st->clip_plane_mode = rs[42];
+    } else
+        build_ff_combiners(dev, &st->rc);
+    /* the final combiner is the shader's only when it uses the specular/fog stage; otherwise
+       the library sets its own (fog, or diffuse plus specular) */
+    if (DEV_PTR(dev, DEV_PIXELSHADER) != NULL && DEV_U32(dev, DEV_SHADERSPECFOG)) {
+        st->rc.final0 = rs[8];
+        st->rc.final1 = rs[9];
+    } else {
+        if (rs[RS_FOGENABLE])
+            st->rc.final0 = 0x130c0300u + (rs[RS_SPECULARENABLE] ? 0x20000u : 0);
+        else
+            st->rc.final0 = rs[RS_SPECULARENABLE] ? 0xeu : 0xcu;
+        st->rc.final1 = 0x1c80u;
     }
     return 1;
 }
@@ -370,9 +518,9 @@ static Field g_f[] = {
     FLD(poly_offset, 1, 0), FLD(poly_factor, 1, 0), FLD(poly_units, 1, 0),
     FLD(alpha_test, 1, 0), FLD(alpha_func, 1, 0), FLD(alpha_ref, 1, 0),
     FLD(fog_color, 4, 0),
-    FLD(rc.color_icw, 8, 1), FLD(rc.alpha_icw, 8, 1), FLD(rc.color_ocw, 8, 1), FLD(rc.alpha_ocw, 8, 1),
-    FLD(rc.factor0, 8, 1), FLD(rc.factor1, 8, 1), FLD(rc.final0, 1, 1), FLD(rc.final1, 1, 1),
-    FLD(rc.final_c0, 1, 1), FLD(rc.final_c1, 1, 1), FLD(rc.control, 1, 1), FLD(rc.other_input, 1, 1),
+    FLD(rc.color_icw, 8, 0), FLD(rc.alpha_icw, 8, 0), FLD(rc.color_ocw, 8, 0), FLD(rc.alpha_ocw, 8, 0),
+    FLD(rc.factor0, 8, 0), FLD(rc.factor1, 8, 0), FLD(rc.final0, 1, 0), FLD(rc.final1, 1, 0),
+    FLD(rc.final_c0, 1, 1), FLD(rc.final_c1, 1, 1), FLD(rc.control, 1, 0), FLD(rc.other_input, 1, 1),
     FLD(clip_plane_mode, 1, 1), FLD(ws_box, 1, 0), FLD(sclip_w, 1, 0),
 };
 #define NF (sizeof g_f / sizeof g_f[0])
@@ -502,6 +650,6 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind)
     s->tag = g_seq;
     s->kind = kind;
     s->ok = build_state(dev, &s->st);
-    s->has_ps = s->st.rc_seen;
+    s->has_ps = DEV_PTR(dev, DEV_PIXELSHADER) != NULL;
     return 0x7F000000u | g_seq;
 }
