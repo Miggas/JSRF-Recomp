@@ -5,6 +5,7 @@
 extern "C" {
 #endif
 void host_paths_init(void);
+void host_settings_init(void);   /* jsrf_port.ini: scale, full screen, volume (settings.cpp) */
 void host_crash_init(void);
 const char *host_game_dir(void);
 unsigned long host_title_id(void);

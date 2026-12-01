@@ -6,7 +6,7 @@
 #include "port_log.h"
 #include "host.h"
 
-#define PORT_VERSION "p36"   // each build sent is kept with its PDB under this name
+#define PORT_VERSION "p37"   // each build sent is kept with its PDB under this name
 
 extern CActMan * g_lpActMan;
 extern "C" void host_watch(void *a, void *b, void *c, void *d);
@@ -17,6 +17,7 @@ int main(int argc, char **argv) {
 	host_crash_init();
 	if (!host_kernel_init()) return 1;
 	host_paths_init();
+	host_settings_init();
 	// the recomp's renderer: run the push buffer the Direct3D library writes
 	// and show its frames in the window (fb_present.c, opened at the first clear)
 	_putenv("RECOMP_PB_EXEC=1");
