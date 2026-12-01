@@ -1189,7 +1189,7 @@ static void native_init(void)
     port_log("native: Direct3D's state checked against the decoded commands at each draw (%s)\n",
              g_on ? "RECOMP_D3D_NATIVE=0 turns it off" : "off");
     if (g_on)
-        port_log("native: draws and clears use the state taken from Direct3D, flips are compared (%s)\n",
+        port_log("native: draws, clears and flips use the state taken from Direct3D (%s)\n",
                  g_use ? "RECOMP_D3D_NATIVE_DRAW=0 for the decoded state" : "off");
 }
 
@@ -1197,7 +1197,9 @@ static void native_init(void)
 
    D3D's Swap names the frame it shows: the render target it is called with, the frame the game
    just finished. The executor shows the surface last drawn into; the two are compared at its
-   FLIP_STALL. Only compared for now: RECOMP_D3D_NATIVE_FLIP=1 shows Swap's.
+   FLIP_STALL, and the executor then shows Swap's (RECOMP_D3D_NATIVE_FLIP=0: its own). p55 had
+   them agree on every flip but the first eight: frames with no draw, where the last surface
+   drawn into is still the previous frame's copy to the display buffer.
 
    Textures: the renderer decodes a texture from its own description (NvGlTexture, which here
    comes from Direct3D) through nv2a_exec_decode_gl_texture, no longer from the decoder's. */
@@ -1207,7 +1209,7 @@ static FSnap g_fring[FRING];
 static uint32_t g_fseq;
 static unsigned long g_fasked, g_fcompared, g_fsame, g_fused, g_funtagged;
 static uint32_t g_fshown;
-static int g_use_flip = -1;   /* compared only, until a run shows they agree (RECOMP_D3D_NATIVE_FLIP=1 uses Swap's) */
+static int g_use_flip = -1;   /* RECOMP_D3D_NATIVE_FLIP=0: the executor's choice */
 
 uint32_t __cdecl port_native_flip(void *dev)
 {
@@ -1243,7 +1245,7 @@ static void native_flip(uint32_t tag, uint32_t *surf_va, uint32_t *pitch)
     }
     if (g_use_flip < 0) {
         const char *e = getenv("RECOMP_D3D_NATIVE_FLIP");
-        g_use_flip = e && e[0] == '1';
+        g_use_flip = !(e && e[0] == '0');
     }
     if (!g_use || !g_use_flip || !f.surf_va) return;
     *surf_va = f.surf_va;
