@@ -11,11 +11,14 @@
    g_nv2a_native_* hooks d3d_native.c installs. */
 #ifndef PORT_D3D_NATIVE_H
 #define PORT_D3D_NATIVE_H
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include "nv2a_gl.h"
 #include "nv2a_vsh_interp.h"
 #include "../include/port_ff.h"
+
+ptrdiff_t xbox_GetMemoryOffset(void);       /* the Xbox memory's host base */
 
 void port_log(const char *fmt, ...);
 
@@ -70,6 +73,7 @@ enum { RS_FOGENABLE = 82, RS_SPECULARENABLE = 93, RS_MULTISAMPLEMODE = 135, RS_M
 #define VSH_SLOT(v, i)    ((const uint32_t *)((const uint8_t *)(v) + 20 + (i) * 16))
 #define VSHF_PASSTHROUGH  0x2
 #define VSHF_PROGRAM      0x10
+#define VSHF_WRITE        0x1
 #define SIZEANDTYPE_DISABLED 2
 /* A stream (SetStreamSource): Stride, Offset, the vertex buffer (a resource: Common, Data, ...) */
 typedef struct { uint32_t stride, offset; const uint32_t *vb; } Stream;
@@ -98,6 +102,7 @@ typedef struct {
     /* the call (d3d_native.c) */
     uint32_t prim, count, first, idx_pos, cpos;
     uint8_t  taken;                  /* the native path holds its vertices */
+    uint8_t  cxt_write;              /* the program may write constants (VERTEXSHADER_WRITE) */
 } NativeDraw;
 
 /* d3d_state.c */
@@ -116,6 +121,12 @@ uint32_t d3dn_constants_mark(void);                 /* the game's thread: the lo
 int  d3dn_constants_apply(uint32_t upto);           /* the executor's: 0 when the log was overrun */
 const float *d3dn_constants(uint32_t *gen);         /* the 192 constants */
 int  d3dn_constants_changed(uint32_t since, uint32_t *lo, uint32_t *hi);
+const float (*d3dn_attributes(uint32_t *ever))[4];  /* the 16 attributes' values */
+
+/* d3d_draw.c: D3DN_DRAWN, or why the executor draws it */
+enum { D3DN_DRAWN, D3DN_NO_GPU, D3DN_PASSTHROUGH, D3DN_CXT_WRITE, D3DN_PROGRAM, D3DN_FF_DIRECT,
+       D3DN_LOST, D3DN_SPREAD, D3DN_FORMAT, D3DN_PRIM, D3DN_RING, D3DN_WHY };
+int  d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tris);
 
 /* d3d_native.c */
 int  d3dn_on(void);                                 /* set up on first use; 0: RECOMP_D3D_NATIVE=0 */

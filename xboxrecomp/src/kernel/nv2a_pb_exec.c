@@ -161,6 +161,8 @@ void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
  * in place of BEGIN_END and the indices; this gives the primitive and the
  * indices back (at most max) for the draw with that tag, 1 when it has them. */
 int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
+/* ...or draws it itself, straight to the renderer: 1 when it did (and the triangles it drew) */
+int (*g_nv2a_native_draw)(uint32_t tag, uint32_t *tris);
 /* ...and the draw's vertex layout and program, from Direct3D: the 16 arrays
  * as {offset, type, size, stride}, the vertex shader mode (NV_GL_VS_FF or
  * NV_GL_VS_PROGRAM; anything else is left to the executor), the packed
@@ -7255,7 +7257,14 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
             return;
         }
         if ((param & 0xFF000000u) == 0x7C000000u) {   /* a draw whose vertices the native path holds */
-            uint32_t tag = param & 0x00FFFFFFu, prim = 0, n = 0;
+            uint32_t tag = param & 0x00FFFFFFu, prim = 0, n = 0, tris = 0;
+            if (g_nv2a_native_draw && g_nv2a_native_draw(tag, &tris)) {
+                if ((++s_gpu.draws % 50000) == 0)
+                    fprintf(stderr, "  [GPU] draw #%u\n", s_gpu.draws);
+                s_gpu.tris_drawn += tris;
+                note_drawn();
+                return;
+            }
             if (g_nv2a_native_vertices
                     && g_nv2a_native_vertices(tag, &prim, s_gpu.idx, s_max_indices(), &n) && n) {
                 uint32_t attr[16][4];

@@ -271,6 +271,15 @@ Changes inside `port/jet2/` (all marked `// port:`):
   - `d3d_constants.c`: the constant and attribute log and its image;
   - `d3d_native.c`: the per-draw ring, the library's entry points and the executor's hooks;
   - `d3d_native.h`: what they share.
+- (2026-12-02) p73: **stage 3 step 1, the native draw path** (`host/d3d_draw.c`). A vertex buffer
+  draw at the 0x7C tag goes from Direct3D's description straight to the renderer: the state, the
+  program or fixed-function pipeline, the constants and attribute values, the arrays copied as
+  stored (`nv2a_gl_map_native`), `nv2a_gl_draw_raw`. The executor keeps the order and its counts,
+  and draws what the native path cannot take (passthrough, programs writing constants,
+  SetModelView, unusual formats, points and lines). New from the library: the shader stage
+  program and bump environment as sent, and SetVertexShader's default colours for fixed function
+  (the p69 difference in inputs 3 and 4). Without the executor's picture adjustments for now
+  (widescreen, HUD scale, menu depth); the see-through fix is the renderer's and still applies.
 
 ## Next
 

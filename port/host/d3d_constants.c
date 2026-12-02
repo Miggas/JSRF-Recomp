@@ -5,8 +5,9 @@
    and ShadowVertexShaderState, the fixed-function table SetShaderConstantMode loads, the
    passthrough program's c[0] and c[1] and the viewport's c[58] and c[59] (vshader.cpp, state.cpp),
    and SetVertexData2f/4f and the texture coordinate stomp of SetTextureState_TexCoordIndex for the
-   attributes (draw.cpp, state.cpp). Dwords 0-767 are the 192 constants, 768-831 the 16 attributes
-   (kept for drawing Begin/End and UP draws natively; the executor still has its own).
+   attributes (draw.cpp, state.cpp, and SetVertexShader's defaults for the colours a fixed-function
+   shader's vertices lack, vshader.cpp). Dwords 0-767 are the 192 constants, 768-831 the 16
+   attributes.
 
    The executor's thread applies the log, up to each draw's place in it, to an image with a
    generation per constant, so the renderer sends a program only the constants changed since it
@@ -23,6 +24,7 @@ static float g_img[208][4];
 static uint32_t g_gen[192];
 static uint32_t g_now = 0x80000000u;        /* far from the executor's own generations: a program
                                                moving between the two is sent all of them */
+static uint32_t g_aever;                    /* the attributes given a value so far */
 static int g_overrun;
 
 int d3dn_constants_init(void)
@@ -72,6 +74,8 @@ int d3dn_constants_apply(uint32_t upto)
             ((uint32_t *)g_img)[d] = g_log[(g_get + 1 + i) & (CLOG - 1)];
             if (d < 192 * 4)
                 g_gen[d >> 2] = g_now;
+            else
+                g_aever |= 1u << ((d - 192 * 4) >> 2);
         }
         g_get += 1 + n;
     }
@@ -95,4 +99,12 @@ int d3dn_constants_changed(uint32_t since, uint32_t *lo, uint32_t *hi)
     *lo = l;
     *hi = h;
     return h > l;
+}
+
+/* The attributes' current values, and which were ever set (an input with neither an array nor a
+   value is left to the shader's default) */
+const float (*d3dn_attributes(uint32_t *ever))[4]
+{
+    *ever = g_aever;
+    return (const float (*)[4])&g_img[192][0];
 }

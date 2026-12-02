@@ -92,6 +92,7 @@ void d3dn_vertex(void *dev, NativeDraw *d)
     d->mode = (flags & VSHF_PROGRAM) ? NV_GL_VS_PROGRAM : (flags & VSHF_PASSTHROUGH) ? 3 : NV_GL_VS_FF;
     d->prog = 0xFFFF;
     d->nins = d->need = 0;
+    d->cxt_write = (flags & VSHF_WRITE) != 0;
     if (d->mode == NV_GL_VS_PROGRAM)
         d->prog = program_entry(dev, d);
     else if (d->mode == NV_GL_VS_FF)

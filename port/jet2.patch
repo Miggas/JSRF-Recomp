@@ -1183,16 +1183,24 @@ index 7713125..de7b1fc 100644
 @@ -16,0 +32 @@ DWORD D3D__RenderState[82];
 +#endif
 diff --git a/src/XDK/D3D/lazy.cpp b/src/XDK/D3D/lazy.cpp
-index e3e2572..42810f9 100644
+index e3e2572..f440009 100644
 --- a/src/XDK/D3D/lazy.cpp
 +++ b/src/XDK/D3D/lazy.cpp
-@@ -453,0 +454,5 @@ __forceinline DWORD MinFilter(DWORD MinFilter, DWORD MipFilter)
+@@ -327,0 +328,3 @@ void WINAPI D3D_LazySetPointParams(
++#ifdef JSRF_PORT
++extern "C" void __cdecl port_native_stage_program(DWORD program);
++#endif
+@@ -441,0 +445,3 @@ void WINAPI LazySetShaderStageProgram(
++#ifdef JSRF_PORT
++    port_native_stage_program(shaderStageProgram);   // port: the native path's copy (d3d_native.c)
++#endif
+@@ -453,0 +460,5 @@ __forceinline DWORD MinFilter(DWORD MinFilter, DWORD MipFilter)
 +#ifdef JSRF_PORT
 +    // port: a filter outside the table read whatever followed it on the Xbox; here it can fault
 +    if (MinFilter - 1 >= 2) MinFilter = 2;
 +    if (MipFilter >= 3) MipFilter = 0;
 +#endif
-@@ -1699,0 +1705,216 @@ void WINAPI LazySetTransform(
+@@ -1699,0 +1711,216 @@ void WINAPI LazySetTransform(
 +#ifdef JSRF_PORT
 +// port: the native drawing path reads the fixed-function vertex state from here
 +// (port/include/port_ff.h): the values LazySetTransform, LazySetTextureTransform, LazySetLights
@@ -1555,7 +1563,7 @@ index ff33b46..698199a 100644
 @@ -37,0 +41 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
 +#endif
 diff --git a/src/XDK/D3D/state.cpp b/src/XDK/D3D/state.cpp
-index f450684..5a0905a 100644
+index f450684..642a7c2 100644
 --- a/src/XDK/D3D/state.cpp
 +++ b/src/XDK/D3D/state.cpp
 @@ -769,0 +770,5 @@ void WINAPI D3DDevice_SetRenderState_VertexBlend(
@@ -1564,14 +1572,28 @@ index f450684..5a0905a 100644
 +// the attributes' current values in its log as they are sent (port/host/d3d_native.c)
 +extern "C" void __cdecl port_native_constants(DWORD firstDword, const void *pData, DWORD dwords);
 +#endif
-@@ -819,0 +825,6 @@ VOID WINAPI D3DDevice_SetTextureState_TexCoordIndex(
+@@ -778,0 +784,5 @@ void WINAPI D3DDevice_SetRenderState_VertexBlend(
++#ifdef JSRF_PORT
++// port: the bump environment as sent, for the native path (port/host/d3d_native.c): unit, the first
++// of its six registers (matrix 00 01 10 11, scale, offset), the values
++extern "C" void __cdecl port_native_bump_env(DWORD unit, DWORD first, const DWORD *pValues, DWORD count);
++#endif
+@@ -819,0 +830,6 @@ VOID WINAPI D3DDevice_SetTextureState_TexCoordIndex(
 +#ifdef JSRF_PORT
 +        {
 +            static const float stomp[4] = { 0.0f, 0.0f, 0.0f, 1.0f };   // 0xff000000 as bytes x..w
 +            port_native_constants(192 * 4 + (SLOT_TEXTURE0 + Stage) * 4, stomp, 4);
 +        }
 +#endif
-@@ -1082,0 +1094,8 @@ DWORD * D3DFASTCALL CommonSetViewport(
+@@ -908,0 +925,3 @@ VOID WINAPI D3DDevice_SetTextureState_BumpEnv(
++#ifdef JSRF_PORT
++        port_native_bump_env(textureUnit, Type - D3DTSS_BUMPENVMAT00, &Value, 1);   // port
++#endif
+@@ -1017,0 +1037,3 @@ DWORD * D3DFASTCALL CommonSetTextureBumpEnv(
++#ifdef JSRF_PORT
++        port_native_bump_env(unit, 0, &D3D8::D3D__TextureState[stage][D3DTSS_BUMPENVMAT00], 6);   // port
++#endif
+@@ -1082,0 +1105,8 @@ DWORD * D3DFASTCALL CommonSetViewport(
 +#ifdef JSRF_PORT
 +            {
 +                float off[4] = { fm41 + xViewport, fm42 + yViewport, fm43, 0.0f };
@@ -1580,7 +1602,7 @@ index f450684..5a0905a 100644
 +                port_native_constants(58 * 4, scl, 4);
 +            }
 +#endif
-@@ -1101,0 +1121,6 @@ DWORD * D3DFASTCALL CommonSetViewport(
+@@ -1101,0 +1132,6 @@ DWORD * D3DFASTCALL CommonSetViewport(
 +#ifdef JSRF_PORT
 +        {
 +            float off[4] = { xViewport, yViewport, 0.0f, 0.0f };
@@ -1608,7 +1630,7 @@ index a5ac42f..247b42e 100644
 @@ -25,0 +29 @@ enum _D3DCUBEMAP_FACES;
 +#endif
 diff --git a/src/XDK/D3D/vshader.cpp b/src/XDK/D3D/vshader.cpp
-index 36a31fb..6184bc6 100644
+index 36a31fb..3aa9e48 100644
 --- a/src/XDK/D3D/vshader.cpp
 +++ b/src/XDK/D3D/vshader.cpp
 @@ -312,0 +313,4 @@ extern "C" void * __stdcall GlobalAlloc(UINT, SIZE_T);
@@ -1629,7 +1651,23 @@ index 36a31fb..6184bc6 100644
 +#ifdef JSRF_PORT
 +        port_native_constants(0, pConstant, 8);
 +#endif
-@@ -1116,0 +1131,3 @@ void WINAPI D3DDevice_SetVertexShaderConstant(
+@@ -1076,0 +1091,15 @@ void WINAPI D3DDevice_SetVertexShader(
++#ifdef JSRF_PORT
++    // port: the same defaults as the native path's attribute values (port/host/d3d_constants.c),
++    // as the GPU reads the bytes: 0xffffffff (1, 1, 1, 1), 0 (0, 0, 0, 0)
++    {
++        static const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, black[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
++        if (!(pVertexShader->Flags & VERTEXSHADER_HASDIFFUSE))
++            port_native_constants(192 * 4 + 3 * 4, white, 4);
++        if (!(pVertexShader->Flags & VERTEXSHADER_HASSPECULAR))
++            port_native_constants(192 * 4 + 4 * 4, black, 4);
++        if (!(pVertexShader->Flags & VERTEXSHADER_HASBACKDIFFUSE))
++            port_native_constants(192 * 4 + 7 * 4, white, 4);
++        if (!(pVertexShader->Flags & VERTEXSHADER_HASBACKSPECULAR))
++            port_native_constants(192 * 4 + 8 * 4, black, 4);
++    }
++#endif
+@@ -1116,0 +1146,3 @@ void WINAPI D3DDevice_SetVertexShaderConstant(
 +#ifdef JSRF_PORT
 +    port_native_constants(Register * 4, pConstantData, totalCount);
 +#endif

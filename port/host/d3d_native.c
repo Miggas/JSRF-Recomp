@@ -6,16 +6,19 @@
    library pushes a NO_OPERATION with the number in place of what the executor would otherwise
    decode: 0x7F a draw, 0x7E a clear, 0x7D a swap, 0x7C a draw whose vertices are held here
    (port_native_draw_vertices, in place of BEGIN_END and the indices). When the executor reaches
-   the number it takes the description from here through its g_nv2a_native_* hooks.
+   the number it takes the description from here through its g_nv2a_native_* hooks; a 0x7C draw
+   goes from here to the renderer (d3d_draw.c), or back to the executor when it cannot.
 
    RECOMP_D3D_NATIVE=0: the executor's decoding of the commands throughout. */
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include "d3d_native.h"
 
 extern int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 extern int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
 extern void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
+extern int (*g_nv2a_native_draw)(uint32_t tag, uint32_t *tris);
 extern int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
 extern int (*g_nv2a_native_layout)(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4],
                                    int *nins, uint32_t *need);
@@ -45,7 +48,8 @@ static uint32_t *g_idx;
 static uint32_t g_idx_put;                   /* indices written, all told */
 
 static int g_on = -1;
-static unsigned long g_draws, g_taken, g_drawn, g_lost, g_clears, g_flips;
+static unsigned long g_draws, g_lost, g_clears, g_flips;
+static unsigned long g_why[D3DN_WHY];      /* draws at the 0x7C tag: drawn here, or why not */
 
 static uint32_t next_seq(uint32_t *seq)
 {
@@ -212,31 +216,51 @@ static int native_layout(uint32_t tag, uint32_t (*attr)[4], int *mode, const uin
     return 1;
 }
 
-/* A draw's primitive and vertex numbers: an indexed draw's indices, a vertex buffer draw's run */
-static int native_vertices(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n)
+/* A draw's vertex numbers: an indexed draw's indices, a vertex buffer draw's run */
+static int vertex_numbers(const NativeDraw *d, uint32_t *idx, uint32_t max, uint32_t *n)
 {
-    static NativeDraw d;
-    uint32_t i, count;
-    if (!take(tag, &d) || !d.taken)
-        return 0;
-    count = d.count < max ? d.count : max;
-    if (d.kind == 4) {
-        if (g_idx_put - d.idx_pos > IDX_RING)
+    uint32_t i, count = d->count < max ? d->count : max;
+    if (d->kind == 4) {
+        if (g_idx_put - d->idx_pos > IDX_RING)
             goto lost;
         for (i = 0; i < count; i++)
-            idx[i] = g_idx[(d.idx_pos + i) & (IDX_RING - 1)];
-        if (g_idx_put - d.idx_pos > IDX_RING)    /* overwritten while copied */
+            idx[i] = g_idx[(d->idx_pos + i) & (IDX_RING - 1)];
+        if (g_idx_put - d->idx_pos > IDX_RING)   /* overwritten while copied */
             goto lost;
     } else
         for (i = 0; i < count; i++)
-            idx[i] = d.first + i;
-    *prim = d.prim;
+            idx[i] = d->first + i;
     *n = count;
-    g_drawn++;
     return 1;
 lost:
     g_lost++;
     return 0;
+}
+
+/* A draw at the 0x7C tag, to the renderer (d3d_draw.c); 0: the executor draws it */
+static int native_draw(uint32_t tag, uint32_t *tris)
+{
+    static NativeDraw d;
+    static uint32_t idx[131072];
+    uint32_t n;
+    int why;
+    if (!take(tag, &d) || !d.taken)
+        return 0;
+    if (!vertex_numbers(&d, idx, 131072u, &n) || !n)
+        return 0;
+    why = d3dn_draw(&d, idx, n, tris);
+    g_why[why]++;
+    return why == D3DN_DRAWN;
+}
+
+/* ...the executor drawing it: its primitive and vertex numbers */
+static int native_vertices(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n)
+{
+    static NativeDraw d;
+    if (!take(tag, &d) || !d.taken || !vertex_numbers(&d, idx, max, n))
+        return 0;
+    *prim = d.prim;
+    return 1;
 }
 
 static int native_clear(uint32_t tag, NvGlState *st, NvGlClearOp *op)
@@ -271,8 +295,16 @@ static void native_flip(uint32_t tag, uint32_t *surf_va, uint32_t *pitch)
 /* The counts, once a minute of frames: closing the window ends the process without atexit */
 static void report(void)
 {
-    port_log("native: %lu draws (%lu with their vertices held here, %lu drawn so), %lu clears, %lu swaps,"
-             " %lu taken too late\n", g_draws, g_taken, g_drawn, g_clears, g_flips, g_lost);
+    static const char *const why[D3DN_WHY] = { "drawn", "no GPU", "passthrough", "constant writes",
+        "program", "SetModelView", "constants lost", "spread", "format", "primitive", "ring full" };
+    char b[512];
+    int i, o;
+    o = snprintf(b, sizeof b, "native: %lu draws, %lu clears, %lu swaps, %lu taken too late; at the"
+                 " 0x7C tag", g_draws, g_clears, g_flips, g_lost);
+    for (i = 0; i < D3DN_WHY && o < (int)sizeof b; i++)
+        if (g_why[i])
+            o += snprintf(b + o, sizeof b - (size_t)o, " %s %lu", why[i], g_why[i]);
+    port_log("%s\n", b);
 }
 
 int d3dn_on(void)
@@ -292,6 +324,7 @@ int d3dn_on(void)
     if (g_on) {
         g_nv2a_native_state = native_state;
         g_nv2a_native_layout = native_layout;
+        g_nv2a_native_draw = native_draw;
         g_nv2a_native_vertices = native_vertices;
         g_nv2a_native_clear = native_clear;
         g_nv2a_native_flip = native_flip;
@@ -302,6 +335,23 @@ int d3dn_on(void)
 }
 
 /* ---- the game's side ---- */
+
+/* What the library computes while it flushes its state (SetStateVB), after port_native_draw: the
+   shader stage program (LazySetShaderStageProgram) and the bump environment it sent, kept here
+   as sent and given to the draw at port_native_draw_vertices */
+static uint32_t g_stage_program, g_bump[4][6];
+
+void __cdecl port_native_stage_program(uint32_t program)
+{
+    g_stage_program = program;
+}
+
+void __cdecl port_native_bump_env(uint32_t unit, uint32_t first, const uint32_t *v, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n && unit < 4 && first + i < 6; i++)
+        g_bump[unit][first + i] = v[i];
+}
 
 uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint32_t count, uint32_t start,
                                   const void *pindex)
@@ -333,6 +383,7 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
 uint32_t __cdecl port_native_draw_vertices(uint32_t kind, uint32_t count, uint32_t start, const void *pindex)
 {
     NativeDraw *d;
+    uint32_t i;
     if (g_on <= 0)
         return 0;
     d = &g_ring[g_seq % RING];
@@ -340,7 +391,7 @@ uint32_t __cdecl port_native_draw_vertices(uint32_t kind, uint32_t count, uint32
         return 0;
     if (kind == 4) {
         const uint16_t *w = (const uint16_t *)pindex;
-        uint32_t i, p = g_idx_put;
+        uint32_t p = g_idx_put;
         if (!w)
             return 0;
         for (i = 0; i < count; i++)
@@ -350,8 +401,12 @@ uint32_t __cdecl port_native_draw_vertices(uint32_t kind, uint32_t count, uint32
     } else
         d->first = start;
     d->count = count;
+    d->st.rc.stage_program = g_stage_program;
+    for (i = 0; i < 4; i++) {
+        memcpy(d->st.rc.bump_mat[i], g_bump[i], 16);
+        memcpy(d->st.rc.bump_ls[i], &g_bump[i][4], 8);
+    }
     d->taken = 1;
-    g_taken++;
     return TAG_VERTICES | g_seq;
 }
 
