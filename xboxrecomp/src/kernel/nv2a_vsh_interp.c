@@ -672,3 +672,9 @@ void nv2a_vsh_diag(uint32_t *start, uint32_t ins[4], int *valid, uint32_t *gen)
     *valid = s_dec_valid;
     *gen = s_prog_gen;
 }
+void nv2a_vsh_diag_dump(void)    /* DIAGNOSIS (port p83): the running program and the constants */
+{
+    dump_program(s_start_slot);
+    nv2a_vsh_trace_reset();
+    nv2a_vsh_trace_dump();
+}

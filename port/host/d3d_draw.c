@@ -311,6 +311,19 @@ void d3dn_diag_compare(const NativeDraw *d, const uint32_t *idx, uint32_t n, con
         uint32_t es, ei[4], eg;
         int ev;
         nv2a_vsh_diag(&es, ei, &ev, &eg);
+        {
+            extern void nv2a_vsh_diag_dump(void);
+            static uint32_t dumped[8];
+            static int nd;
+            int j, seen = 0;
+            for (j = 0; j < nd; j++)
+                if (dumped[j] == (ei[1] ^ ei[2] * 3u ^ ei[3] * 7u)) seen = 1;
+            if (!seen && nd < 8) {
+                dumped[nd++] = ei[1] ^ ei[2] * 3u ^ ei[3] * 7u;
+                port_log("diag: tag %u: the executor's program, drawn in screen space:\n", d->tag);
+                nv2a_vsh_diag_dump();
+            }
+        }
         if (sh++ < 12)
             port_log("diag: tag %u screen space: executor %u (start %u, %08x %08x %08x %08x, decode %s, gen %u),"
                      " native %u (start %u, ours %08x %08x %08x %08x, device's %08x %08x %08x %08x)\n",
