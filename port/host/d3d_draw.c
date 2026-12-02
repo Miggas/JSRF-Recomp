@@ -326,10 +326,9 @@ void d3dn_diag_compare(const NativeDraw *d, const uint32_t *idx, uint32_t n, con
         }
         if (sh++ < 12)
             port_log("diag: tag %u screen space: executor %u (start %u, %08x %08x %08x %08x, decode %s, gen %u),"
-                     " native %u (start %u, ours %08x %08x %08x %08x, device's %08x %08x %08x %08x)\n",
+                     " native %u (start %u, %08x %08x %08x %08x)\n",
                      d->tag, st->screen_space, es, ei[0], ei[1], ei[2], ei[3], ev ? "current" : "stale", eg,
-                     b.st.screen_space, d->dg_start, d->dg_ins[0], d->dg_ins[1], d->dg_ins[2], d->dg_ins[3],
-                     d->dg_dev[0], d->dg_dev[1], d->dg_dev[2], d->dg_dev[3]);
+                     b.st.screen_space, d->dg_start, d->dg_ins[0], d->dg_ins[1], d->dg_ins[2], d->dg_ins[3]);
     }
     for (i = 0; i < NSF; i++)
         if (memcmp((const uint8_t *)st + g_sf[i].off, (const uint8_t *)&b.st + g_sf[i].off, g_sf[i].size))

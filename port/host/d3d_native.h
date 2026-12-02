@@ -104,7 +104,7 @@ typedef struct {
     uint8_t  cxt_write;              /* the program may write constants (VERTEXSHADER_WRITE) */
     uint8_t  up;                     /* an UP draw: its vertices copied here, off[] within one */
     uint8_t  flat;                   /* the program starts as the unfogged passthrough: screen-space */
-    uint32_t dg_start, dg_ins[4], dg_dev[4]; /* DIAGNOSIS (p82): the program's start, its first instruction (ours, the device's) */
+    uint32_t dg_start, dg_ins[4];    /* DIAGNOSIS (p82): the program's start and first instruction */
     uint32_t up_pos;                 /* ...where in the copy ring (d3dn_up_data) */
 } NativeDraw;
 
