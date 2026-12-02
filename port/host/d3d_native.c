@@ -250,7 +250,7 @@ static int native_draw(uint32_t tag, uint32_t *tris)
         return 0;
     why = d3dn_draw(&d, idx, n, tris);
     g_why[why]++;
-    return why == D3DN_DRAWN;
+    return why == D3DN_DRAWN || why == D3DN_EMPTY;
 }
 
 /* ...the executor drawing it: its primitive and vertex numbers */
@@ -295,8 +295,8 @@ static void native_flip(uint32_t tag, uint32_t *surf_va, uint32_t *pitch)
 /* The counts, once a minute of frames: closing the window ends the process without atexit */
 static void report(void)
 {
-    static const char *const why[D3DN_WHY] = { "drawn", "no GPU", "passthrough", "constant writes",
-        "program", "SetModelView", "constants lost", "spread", "format", "primitive", "ring full" };
+    static const char *const why[D3DN_WHY] = { "drawn", "no GPU", "constant writes",
+        "program", "SetModelView", "constants lost", "spread", "format", "ring full", "no triangles" };
     char b[512];
     int i, o;
     o = snprintf(b, sizeof b, "native: %lu draws, %lu clears, %lu swaps, %lu taken too late; at the"
@@ -401,6 +401,7 @@ uint32_t __cdecl port_native_draw_vertices(uint32_t kind, uint32_t count, uint32
     } else
         d->first = start;
     d->count = count;
+    d3dn_passthrough(d);
     d->st.rc.stage_program = g_stage_program;
     for (i = 0; i < 4; i++) {
         memcpy(d->st.rc.bump_mat[i], g_bump[i], 16);

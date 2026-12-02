@@ -1630,7 +1630,7 @@ index a5ac42f..247b42e 100644
 @@ -25,0 +29 @@ enum _D3DCUBEMAP_FACES;
 +#endif
 diff --git a/src/XDK/D3D/vshader.cpp b/src/XDK/D3D/vshader.cpp
-index 36a31fb..3aa9e48 100644
+index 36a31fb..e464caa 100644
 --- a/src/XDK/D3D/vshader.cpp
 +++ b/src/XDK/D3D/vshader.cpp
 @@ -312,0 +313,4 @@ extern "C" void * __stdcall GlobalAlloc(UINT, SIZE_T);
@@ -1647,11 +1647,20 @@ index 36a31fb..3aa9e48 100644
 +#ifdef JSRF_PORT
 +        port_native_constants(60 * 4, g_FixedFunctionPipelineConstants, 12);
 +#endif
-@@ -986,0 +998,3 @@ void D3DFASTCALL CommonSetPassthroughProgram(
+@@ -926,0 +938,4 @@ void WINAPI D3DDevice_DeleteVertexShader(
++#ifdef JSRF_PORT
++// port: the passthrough program as loaded (at slot 0), for the native path (port/host/d3d_vertex.c)
++extern "C" void __cdecl port_native_passthrough(const DWORD *pSlots, DWORD count);
++#endif
+@@ -955,0 +971,3 @@ void D3DFASTCALL CommonSetPassthroughProgram(
++#ifdef JSRF_PORT
++        port_native_passthrough(pProgram, programDwords / 4);   // port: the native path's copy
++#endif
+@@ -986,0 +1005,3 @@ void D3DFASTCALL CommonSetPassthroughProgram(
 +#ifdef JSRF_PORT
 +        port_native_constants(0, pConstant, 8);
 +#endif
-@@ -1076,0 +1091,15 @@ void WINAPI D3DDevice_SetVertexShader(
+@@ -1076,0 +1098,15 @@ void WINAPI D3DDevice_SetVertexShader(
 +#ifdef JSRF_PORT
 +    // port: the same defaults as the native path's attribute values (port/host/d3d_constants.c),
 +    // as the GPU reads the bytes: 0xffffffff (1, 1, 1, 1), 0 (0, 0, 0, 0)
@@ -1667,7 +1676,7 @@ index 36a31fb..3aa9e48 100644
 +            port_native_constants(192 * 4 + 8 * 4, black, 4);
 +    }
 +#endif
-@@ -1116,0 +1146,3 @@ void WINAPI D3DDevice_SetVertexShaderConstant(
+@@ -1116,0 +1153,3 @@ void WINAPI D3DDevice_SetVertexShaderConstant(
 +#ifdef JSRF_PORT
 +    port_native_constants(Register * 4, pConstantData, totalCount);
 +#endif

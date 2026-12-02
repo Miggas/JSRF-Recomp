@@ -280,6 +280,11 @@ Changes inside `port/jet2/` (all marked `// port:`):
   program and bump environment as sent, and SetVertexShader's default colours for fixed function
   (the p69 difference in inputs 3 and 4). Without the executor's picture adjustments for now
   (widescreen, HUD scale, menu depth); the see-through fix is the renderer's and still applies.
+  Confirmed on Windows: the game looks right; 97% of the draws at the tag drawn natively. Known,
+  low priority: the graffiti menu's three icons broken (seen before p73 too; the menu depth fix).
+- (2026-12-02) p74: the passthrough program's draws (XYZRHW: HUD, 2D) natively too: the program
+  CommonSetPassthroughProgram loads, drawn flat with the title's depth. Draws with no triangle
+  (points, lines) are counted and not drawn, as the executor did.
 
 ## Next
 

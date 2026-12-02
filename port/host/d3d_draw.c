@@ -8,7 +8,7 @@
 
    Not yet here: the executor's picture adjustments (widescreen, HUD scale, the menus' depth); the
    see-through fix is the renderer's own and applies. A draw this cannot take returns why, and the
-   executor draws it as before. */
+   executor draws it as before. Points and lines are not drawn (nor were they by the executor). */
 #include "d3d_native.h"
 
 #define MAX_IDX 131072u
@@ -64,11 +64,13 @@ static uint32_t triangles(uint32_t prim, const uint32_t *idx, uint32_t n, uint32
     return m;
 }
 
-/* GL's depth for 3D, the title's own for flat layers: a fixed-function composite with no
-   perspective (w row 0 0 0 c) is one (the executor's zdirect_wanted) */
+/* GL's depth for 3D, the title's own for flat layers: the passthrough program's, and a
+   fixed-function composite with no perspective (w row 0 0 0 c) (the executor's zdirect_wanted) */
 static int title_depth(const NativeDraw *d)
 {
     const float *m = d->ff.composite;
+    if (d->mode == 3)
+        return 1;
     return d->mode == NV_GL_VS_FF && m[12] == 0.0f && m[13] == 0.0f && m[14] == 0.0f && m[15] != 0.0f;
 }
 
@@ -129,7 +131,16 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
 
     if (!d->ok || d->layout != 2 || !nv2a_gl_active() || !nv2a_gl_gpu_vs_ok())
         return D3DN_NO_GPU;
-    if (d->mode == NV_GL_VS_PROGRAM) {
+    for (i = 0; i < n; i++) {
+        if (idx[i] < lo) lo = idx[i];
+        if (idx[i] > hi) hi = idx[i];
+    }
+    m = triangles(d->prim, idx, n, lo);
+    if (m < 3) {                             /* points, lines, too few vertices: no triangle */
+        *tris = 0;
+        return D3DN_EMPTY;
+    }
+    if (d->mode == NV_GL_VS_PROGRAM || d->mode == 3) {
         if (d->cxt_write)
             return D3DN_CXT_WRITE;           /* runs on the CPU */
         if (!(prog = d3dn_program(d, NULL)) || !nv2a_gl_prepare_vsh(prog, (int)d->nins))
@@ -140,7 +151,7 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
             return D3DN_FF_DIRECT;           /* SetModelView: the executor's matrices */
         need = d3dn_ff_need(&d->ff);
     } else
-        return D3DN_PASSTHROUGH;
+        return D3DN_PROGRAM;
 
     /* the inputs: an array, or one value for the whole draw */
     if (!d3dn_constants_apply(d->cpos))
@@ -157,10 +168,6 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
             slots[k++] = (uint8_t)a;
     if (!k)
         slots[k++] = 0;
-    for (i = 0; i < n; i++) {
-        if (idx[i] < lo) lo = idx[i];
-        if (idx[i] > hi) hi = idx[i];
-    }
     span = hi - lo + 1;
     if (span > 2 * n + 64)
         return D3DN_SPREAD;                  /* the CPU sorts out the vertices used */
@@ -216,9 +223,6 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
         src[i] = gm + boff[i] + (size_t)lo * str[i];
         len[i] = (span - 1) * str[i] + ext[i];
     }
-    m = triangles(d->prim, idx, n, lo);
-    if (m < 3)
-        return D3DN_PRIM;
     if (!nv2a_gl_map_native(k, at, (const float (*)[4])cval, ns, src, len, str))
         return D3DN_RING;
 
@@ -226,8 +230,9 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
     st = d->st;
     st.surf_host = (uint8_t *)gm + st.surf_va;
     st.zdirect_off = !title_depth(d);
+    st.screen_space = d->mode == 3;          /* positions already on the screen: drawn flat */
     memset(&vs, 0, sizeof vs);
-    vs.mode = d->mode;
+    vs.mode = d->mode == 3 ? NV_GL_VS_PROGRAM : d->mode;
     vs.present = present;
     vs.consts = d3dn_constants(&vs.const_gen);
     vs.const_changed = d3dn_constants_changed;
@@ -235,7 +240,7 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
     vs.fog_mode = d->fog_mode;
     vs.fog_param[0] = d->fog_param[0];
     vs.fog_param[1] = d->fog_param[1];
-    if (d->mode == NV_GL_VS_PROGRAM) {
+    if (d->mode != NV_GL_VS_FF) {
         vs.prog = d3dn_program(d, &vs.prog_gen);
         vs.nins = (int)d->nins;
     } else

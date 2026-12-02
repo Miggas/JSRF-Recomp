@@ -114,6 +114,7 @@ int  d3dn_vertex_init(void);
 void d3dn_vertex(void *dev, NativeDraw *d);
 const uint32_t (*d3dn_program(const NativeDraw *d, uint32_t *gen))[4];
 uint32_t d3dn_ff_need(const PortFF *ff);
+void d3dn_passthrough(NativeDraw *d);              /* the game's thread, after SetStateVB */
 
 /* d3d_constants.c */
 int  d3dn_constants_init(void);
@@ -123,9 +124,9 @@ const float *d3dn_constants(uint32_t *gen);         /* the 192 constants */
 int  d3dn_constants_changed(uint32_t since, uint32_t *lo, uint32_t *hi);
 const float (*d3dn_attributes(uint32_t *ever))[4];  /* the 16 attributes' values */
 
-/* d3d_draw.c: D3DN_DRAWN, or why the executor draws it */
-enum { D3DN_DRAWN, D3DN_NO_GPU, D3DN_PASSTHROUGH, D3DN_CXT_WRITE, D3DN_PROGRAM, D3DN_FF_DIRECT,
-       D3DN_LOST, D3DN_SPREAD, D3DN_FORMAT, D3DN_PRIM, D3DN_RING, D3DN_WHY };
+/* d3d_draw.c: D3DN_DRAWN or D3DN_EMPTY (no triangle: nothing to draw), or why the executor draws it */
+enum { D3DN_DRAWN, D3DN_NO_GPU, D3DN_CXT_WRITE, D3DN_PROGRAM, D3DN_FF_DIRECT,
+       D3DN_LOST, D3DN_SPREAD, D3DN_FORMAT, D3DN_RING, D3DN_EMPTY, D3DN_WHY };
 int  d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tris);
 
 /* d3d_native.c */

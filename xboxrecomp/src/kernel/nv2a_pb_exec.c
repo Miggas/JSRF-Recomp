@@ -7262,7 +7262,8 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
                 if ((++s_gpu.draws % 50000) == 0)
                     fprintf(stderr, "  [GPU] draw #%u\n", s_gpu.draws);
                 s_gpu.tris_drawn += tris;
-                note_drawn();
+                if (tris)
+                    note_drawn();
                 return;
             }
             if (g_nv2a_native_vertices
