@@ -268,7 +268,8 @@ static void native_flip(uint32_t tag, uint32_t *surf_va, uint32_t *pitch)
     *pitch = f.pitch;
 }
 
-static void at_exit(void)
+/* The counts, once a minute of frames: closing the window ends the process without atexit */
+static void report(void)
 {
     port_log("native: %lu draws (%lu with their vertices held here, %lu drawn so), %lu clears, %lu swaps,"
              " %lu taken too late\n", g_draws, g_taken, g_drawn, g_clears, g_flips, g_lost);
@@ -294,7 +295,6 @@ int d3dn_on(void)
         g_nv2a_native_vertices = native_vertices;
         g_nv2a_native_clear = native_clear;
         g_nv2a_native_flip = native_flip;
-        atexit(at_exit);
     }
     port_log("native: draws, clears and swaps described by Direct3D (%s)\n",
              g_on ? "RECOMP_D3D_NATIVE=0 for the decoded commands" : "off");
@@ -391,7 +391,8 @@ uint32_t __cdecl port_native_flip(void *dev)
     uint32_t seq;
     if (!d3dn_on())
         return 0;
-    g_flips++;
+    if (++g_flips % 3600 == 0)
+        report();
     seq = next_seq(&g_fseq);
     f = &g_fring[seq % FRING];
     f->tag = 0;
