@@ -670,6 +670,113 @@ index 241c5d9..8f9ef45 100644
 +#ifdef JSRF_PORT
 +__declspec(align(16))   // port: the curve tables inside it (+0x1E0, +0x2B0) must be 16-byte aligned, as at 0x00215790
 +#endif
+diff --git a/src/MUSASHI/CAlertableThread.cpp b/src/MUSASHI/CAlertableThread.cpp
+index f958275..9345e42 100644
+--- a/src/MUSASHI/CAlertableThread.cpp
++++ b/src/MUSASHI/CAlertableThread.cpp
+@@ -7,0 +8,41 @@ MUSASHI, 0x0017B6A0-0x0017BF3A: the second thread object of the sound library, C
++#ifdef JSRF_PORT
++// port: Suspend made cooperative. The original suspends the thread wherever it is; on Windows that
++// can be inside the heap (its own wait takes a vector of handles each time round), and the next
++// allocation anywhere then waits for a Resume that may never come: some runs stopped before the
++// window opened, the main thread waiting on the heap lock under CDirectInput8::EnumGamepads. Here
++// the thread stops only where it holds nothing: in its wait for the events, or before its
++// callback. Suspend returns once it is there (or, after 2 s, suspends it as the original did).
++struct PortSuspend {
++	CAlertableThread * volatile self;
++	volatile LONG suspended;   // asked to stop
++	volatile LONG state;       // 0 running, 1 in its wait, 2 stopped
++	HANDLE resume;
++};
++static PortSuspend g_portSuspend[32];
++
++static PortSuspend * PortSuspendFor(CAlertableThread * self) {
++	for (int i = 0; i < 32; i++) {
++		if (g_portSuspend[i].self == self) return &g_portSuspend[i];
++	}
++	for (int i = 0; i < 32; i++) {
++		if (InterlockedCompareExchangePointer((void * volatile *)&g_portSuspend[i].self, self, NULL) == NULL) {
++			g_portSuspend[i].suspended = 0;
++			g_portSuspend[i].state = 0;
++			if (g_portSuspend[i].resume == NULL)
++				g_portSuspend[i].resume = CreateEventA(NULL, FALSE, FALSE, NULL);
++			return &g_portSuspend[i];
++		}
++	}
++	return NULL;
++}
++
++static void PortSuspendStop(CAlertableThread * self) {
++	PortSuspend * ps = PortSuspendFor(self);
++	while (ps != NULL && ps->suspended) {
++		ps->state = 2;
++		WaitForSingleObject(ps->resume, 100);
++	}
++	if (ps != NULL) ps->state = 0;
++}
++#endif
++
+@@ -48,0 +90,9 @@ HRESULT __stdcall CAlertableThread::Resume() {
++#ifdef JSRF_PORT
++		{
++			PortSuspend * ps = PortSuspendFor(this);
++			if (ps != NULL) {
++				ps->suspended = 0;
++				SetEvent(ps->resume);
++			}
++		}
++#endif
+@@ -54,0 +105,23 @@ HRESULT __stdcall CAlertableThread::Resume() {
++#ifdef JSRF_PORT
++// port: slot 11, cooperative (above)
++HRESULT __stdcall CAlertableThread::Suspend() {
++	if (this->thread == NULL)
++		return CO_E_NOTINITIALIZED;
++	PortSuspend * ps = PortSuspendFor(this);
++	if (ps == NULL || GetCurrentThreadId() == this->threadId) {
++		SuspendThread(this->thread);
++		return S_OK;
++	}
++	ps->suspended = 1;
++	DWORD start = GetTickCount();
++	while (ps->state == 0 && ps->suspended) {
++		if (GetTickCount() - start > 2000) {
++			SuspendThread(this->thread);
++			break;
++		}
++		Sleep(0);
++	}
++	return S_OK;
++}
++#endif
++
+@@ -188,0 +262,6 @@ CAlertableThread::CAlertableThread(IUnknown * outer)
++#ifdef JSRF_PORT
++	{
++		PortSuspend * ps = PortSuspendFor(this);   // a new object at an old one's address starts clean
++		if (ps != NULL) { ps->suspended = 0; ps->state = 0; }
++	}
++#endif
+@@ -211,0 +291,4 @@ HRESULT __stdcall WaitForAlertableEvents(CAlertableThread * self, DWORD * signal
++#ifdef JSRF_PORT
++		PortSuspend * ps = PortSuspendFor(self);
++		if (ps != NULL) ps->state = 1;
++#endif
+@@ -212,0 +296,4 @@ HRESULT __stdcall WaitForAlertableEvents(CAlertableThread * self, DWORD * signal
++#ifdef JSRF_PORT
++		if (ps != NULL) ps->state = 0;
++		PortSuspendStop(self);
++#endif
+diff --git a/src/MUSASHI/CAlertableThread.hpp b/src/MUSASHI/CAlertableThread.hpp
+index 843c012..e997c72 100644
+--- a/src/MUSASHI/CAlertableThread.hpp
++++ b/src/MUSASHI/CAlertableThread.hpp
+@@ -61,0 +62,3 @@ struct CAlertableThread {
++#ifdef JSRF_PORT
++	virtual HRESULT __stdcall Suspend();                                       // port: CAlertableThread.cpp
++#else
+@@ -68,0 +72 @@ struct CAlertableThread {
++#endif
 diff --git a/src/MUSASHI/CEventGroup.cpp b/src/MUSASHI/CEventGroup.cpp
 index 32d26e0..7b76e64 100644
 --- a/src/MUSASHI/CEventGroup.cpp
