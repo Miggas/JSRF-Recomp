@@ -31,12 +31,15 @@ static uint32_t hash_words(const uint32_t *w, size_t n)
     return h;
 }
 
-/* The program at slot `start` of a program image, packed, into the cache; its entry */
+/* The program at slot `start` of a program image, packed, into the cache; its entry. A program
+   starting as the unfogged passthrough program does (the game has its own, for 99th Street's signs
+   among others) draws flat with the title's depth (d->flat), as the executor draws it */
 static uint16_t program_entry(const uint32_t (*slots)[4], uint32_t start, NativeDraw *d)
 {
     static uint32_t pk[NV2A_VSH_SLOTS][4];
     uint32_t i;
     int n = nv2a_vsh_pack_program(slots, start, pk);
+    d->flat = (uint8_t)nv2a_vsh_program_is_passthrough(slots, start);
     d->nins = (uint32_t)(n > 0 ? n : 0);
     d->prog_hash = hash_words(&pk[0][0], d->nins * 4);
     d->need = nv2a_vsh_program_inputs(slots, start);
@@ -57,16 +60,12 @@ static uint16_t program_entry(const uint32_t (*slots)[4], uint32_t start, Native
 
 /* The passthrough program (XYZRHW vertices: positions already on the screen), as
    CommonSetPassthroughProgram loads it for the fog in use; it may be chosen while the library
-   flushes its state, so a draw takes it after (d3dn_passthrough, from port_native_draw_vertices).
-   Only the one without fog is drawn flat with the title's depth: the fogged ones (z or w fog) carry
-   things placed in the scene (99th Street's signs), drawn with the depth the 3D around them has,
-   as the executor drew them (its nv2a_vsh_is_passthrough matches the unfogged program alone) */
+   flushes its state, so a draw takes it after (d3dn_passthrough, from port_native_draw_vertices) */
 static uint32_t g_pass[NV2A_VSH_SLOTS][4];
-static uint32_t g_pass_n, g_pass_flat;
+static uint32_t g_pass_n;
 
-void __cdecl port_native_passthrough(const uint32_t *slots, uint32_t count, uint32_t no_fog)
+void __cdecl port_native_passthrough(const uint32_t *slots, uint32_t count)
 {
-    g_pass_flat = no_fog != 0;
     if (count > NV2A_VSH_SLOTS)
         count = NV2A_VSH_SLOTS;
     memcpy(g_pass, slots, count * 16);
@@ -77,10 +76,8 @@ void __cdecl port_native_passthrough(const uint32_t *slots, uint32_t count, uint
 
 void d3dn_passthrough(NativeDraw *d)
 {
-    if (d->mode == 3 && g_pass_n) {
+    if (d->mode == 3 && g_pass_n)
         d->prog = program_entry((const uint32_t (*)[4])g_pass, 0, d);
-        d->flat = (uint8_t)g_pass_flat;
-    }
 }
 
 /* The draw's program as the renderer takes it, and its generation; NULL when the entry has been
