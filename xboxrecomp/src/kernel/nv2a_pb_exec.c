@@ -6520,6 +6520,21 @@ static int imm_vertex_method(uint32_t method, uint32_t param)
     uint32_t attr, c;
     float *a;
     v.u = param;
+    {
+        /* diagnosis (port p70): the first value given each attribute, and by which method */
+        static uint32_t seen;
+        uint32_t at = 0xFF;
+        if (method >= 0x1880 && method < 0x1880 + 16 * 8) at = (method - 0x1880) / 8;
+        else if (method >= 0x1A00 && method < 0x1A00 + 16 * 16) at = (method - 0x1A00) / 16;
+        else if (method >= 0x1940 && method < 0x1940 + 16 * 4) at = (method - 0x1940) / 4;
+        else if (method >= 0x1900 && method < 0x1900 + 16 * 4) at = (method - 0x1900) / 4;
+        else if (method >= 0x1980 && method < 0x1980 + 16 * 8) at = (method - 0x1980) / 8;
+        if (at < 16 && !(seen & (1u << at))) {
+            seen |= 1u << at;
+            fprintf(stderr, "[GPU] attribute %u first given a value by method %04X (%08X), after draw tag %u\n",
+                    at, method, param, g_nv2a_draw_tag);
+        }
+    }
 
     if (method >= NV097_SET_VERTEX4F && method < NV097_SET_VERTEX4F + 16) {
         c = (method - NV097_SET_VERTEX4F) / 4;
