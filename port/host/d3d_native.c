@@ -50,8 +50,9 @@ extern int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
 extern void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 extern int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
 extern int (*g_nv2a_native_layout)(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4],
-                                   int *nins, uint32_t *need);
+                                   int *nins, uint32_t *need, float (*cval)[4], uint32_t *cever);
 void nv2a_exec_native_stats(unsigned long *drawn, unsigned long *need_differs, unsigned long *kind_differs);
+void nv2a_exec_native_stats2(unsigned long *cval_differs);
 void *__cdecl port_d3d_streams(void);              /* D3D::g_Stream[16] (draw.cpp) */
 uint8_t *__cdecl port_d3d_slot_mapping(void);      /* g_SlotMapping[32] */
 
@@ -697,11 +698,12 @@ static int g_use_layout = -1;   /* step 1 (below) */
 static uint32_t *g_clog;
 static volatile uint32_t g_cput;     /* dwords written, all told */
 static uint32_t g_cget;              /* ...applied (the executor's thread) */
-static float g_cimg[192][4];
+static float g_cimg[208][4];          /* the 192 constants, then the 16 attributes' current values */
+static uint32_t g_aever;              /* attributes given a value so far */
 static uint32_t g_cimg_gen[192], g_cimg_now = 0x80000000u;   /* far from the executor's generations:
                                                                  a program moving between the two gets all of them */
 static int g_cimg_bad;               /* the log was overrun: the image is not to be trusted */
-static uint32_t g_clast[192 * 4];   /* the game's thread: what the log last gave each register */
+static uint32_t g_clast[208 * 4];   /* the game's thread: what the log last gave each register */
 /* diagnosis (p65): who last wrote c[58] into the log, and constant writes from other threads */
 static uint32_t g_c58_src, g_c58_at, g_cthread, g_cother;
 static unsigned long g_cother_n;
@@ -712,8 +714,8 @@ static void clog_put_src(uint32_t first, const void *data, uint32_t n, uint32_t 
 {
     uint32_t p, i, t = (uint32_t)GetCurrentThreadId();
     const uint32_t *w = (const uint32_t *)data;
-    if (!g_clog || !n || first >= 192 * 4) return;
-    if (first + n > 192 * 4) n = 192 * 4 - first;
+    if (!g_clog || !n || first >= 208 * 4) return;
+    if (first + n > 208 * 4) n = 208 * 4 - first;
     if (!g_cthread) g_cthread = t;
     else if (t != g_cthread) {
         g_cother_n++;
@@ -752,7 +754,8 @@ static void clog_apply(uint32_t upto)
         for (i = 0; i < n; i++) {
             uint32_t d = first + i;
             ((uint32_t *)g_cimg)[d] = g_clog[(g_cget + 1 + i) & (CLOG - 1)];
-            g_cimg_gen[d >> 2] = g_cimg_now;
+            if (d < 192 * 4) g_cimg_gen[d >> 2] = g_cimg_now;
+            else g_aever |= 1u << ((d - 192 * 4) >> 2);
         }
         g_cget += 1 + n;
     }
@@ -1291,7 +1294,7 @@ static void native_init(void);
 static void native_flip(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 static int native_vertices(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
 static int native_layout(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4], int *nins,
-                         uint32_t *need);
+                         uint32_t *need, float (*cval)[4], uint32_t *cever);
 static int native_clear(uint32_t tag, NvGlState *st, NvGlClearOp *op);
 
 uint32_t __cdecl port_native_clear(void *dev, uint32_t flags, uint32_t color, uint32_t zs, uint32_t rh,
@@ -1373,6 +1376,7 @@ static void native_init(void)
         g_progs = (Prog *)calloc(PROGS, sizeof(Prog));
         g_cring = (CSnap *)calloc(CRING, sizeof(CSnap));
         g_clog = (uint32_t *)malloc(CLOG * sizeof(uint32_t));
+        { int a; for (a = 0; a < 16; a++) g_cimg[192 + a][3] = 1.0f; }   /* as the GPU resets them */
         if (!g_ring || !g_vring || !g_progs || !g_cring) g_on = 0;
     }
     if (g_on) {
@@ -1537,8 +1541,11 @@ static void ireport(void)
     if (g_use_layout > 0) {
         unsigned long d, nd, kd;
         nv2a_exec_native_stats(&d, &nd, &kd);
+        unsigned long cd = 0;
+        nv2a_exec_native_stats2(&cd);
         port_log("  native: layout: %lu draws on Direct3D's layout and program, inputs differing from the"
-                 " decoded in %lu, the executor's own reading of the draw different in %lu\n", d, nd, kd);
+                 " decoded in %lu, the executor's own reading of the draw different in %lu, attribute values"
+                 " differing in %lu\n", d, nd, kd, cd);
     }
     if (g_use_vertices > 0)
         port_log("  native: vertices: %lu draws took them from the call, %lu drawn so, %lu too many indices,"
@@ -1565,7 +1572,7 @@ static uint32_t ff_need(const PortFF *ff)
 }
 
 static int native_layout(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4], int *nins,
-                         uint32_t *need)
+                         uint32_t *need, float (*cval)[4], uint32_t *cever)
 {
     const VSnap *v = &g_vring[tag % RING];
     uint32_t i;
@@ -1597,6 +1604,9 @@ static int native_layout(uint32_t tag, uint32_t (*attr)[4], int *mode, const uin
         attr[i][2] = (f >> 4) & 15;
         attr[i][3] = (f >> 8) & 0xFF;
     }
+    clog_apply(v->cpos);                 /* the attributes' values as they stood at the call */
+    memcpy(cval, &g_cimg[192][0], 16 * 4 * sizeof(float));
+    *cever = g_aever;
     *mode = v->mode;
     return v->tag == tag;
 }

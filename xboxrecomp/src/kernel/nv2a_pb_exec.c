@@ -178,13 +178,18 @@ int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint3
  * the one decoded from the methods (step 1 of drawing without the push
  * buffer). Returns 1 when it has them. */
 int (*g_nv2a_native_layout)(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4],
-                            int *nins, uint32_t *need);
+                            int *nins, uint32_t *need, float (*cval)[4], uint32_t *cever);
 static struct {
     int active, mode, nins;
     const uint32_t (*prog)[4];
-    uint32_t need;
-    unsigned long drawn, need_differs, kind_differs;
+    uint32_t need, cever;
+    float cval[16][4];                     /* the attributes' current values, and which were ever set */
+    unsigned long drawn, need_differs, kind_differs, cval_differs, cval_shown;
 } s_nat_over;
+void nv2a_exec_native_stats2(unsigned long *cval_differs)
+{
+    *cval_differs = s_nat_over.cval_differs;
+}
 void nv2a_exec_native_stats(unsigned long *drawn, unsigned long *need_differs, unsigned long *kind_differs)
 {
     *drawn = s_nat_over.drawn;
@@ -4732,6 +4737,28 @@ static int gl_transform(int kind, float zmax)
         for (a = 0; a < NV_VERTEX_ATTRS && a < 16; a++)
             if (fetch_attr(&s_gpu.attr[a], s_gpu.idx[0], tmp))
                 present |= 1u << a;
+        if (s_nat_over.active) {
+            /* step 3's check: the native path's value of each input the draw reads with no array */
+            uint32_t bad = 0;
+            for (a = 0; a < 16; a++) {
+                const VertexAttr *va = &s_gpu.attr[a];
+                if (!(need & (1u << a)) || (va->size && va->stride)) continue;
+                if (((present >> a) & 1) != ((s_nat_over.cever >> a) & 1)
+                        || ((present >> a) & 1 && (fetch_attr(va, 0, tmp),
+                                                   memcmp(tmp, s_nat_over.cval[a], sizeof tmp)))) {
+                    bad = 1;
+                    if (s_nat_over.cval_shown < 8) {
+                        s_nat_over.cval_shown++;
+                        fprintf(stderr, "native: input %u with no array: decoded %s (%g %g %g %g), native %s"
+                                " (%g %g %g %g)\n", a, (present >> a) & 1 ? "set" : "unset", tmp[0], tmp[1],
+                                tmp[2], tmp[3], (s_nat_over.cever >> a) & 1 ? "set" : "unset",
+                                s_nat_over.cval[a][0], s_nat_over.cval[a][1], s_nat_over.cval[a][2],
+                                s_nat_over.cval[a][3]);
+                    }
+                }
+            }
+            s_nat_over.cval_differs += bad;
+        }
         for (a = 0; a < 16; a++)
             if ((need & present) & (1u << a))
                 s_vx.slots[k++] = (uint8_t)a;
@@ -7307,7 +7334,7 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
                 g_nv2a_draw_tag = tag;
                 if (g_nv2a_native_layout
                         && g_nv2a_native_layout(tag, attr, &mode, &s_nat_over.prog, &s_nat_over.nins,
-                                                &s_nat_over.need)) {
+                                                &s_nat_over.need, s_nat_over.cval, &s_nat_over.cever)) {
                     int a;
                     for (a = 0; a < NV_VERTEX_ATTRS && a < 16; a++) {
                         s_gpu.attr[a].offset = attr[a][0];

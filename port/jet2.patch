@@ -1030,7 +1030,7 @@ index c50345f..79986ab 100644
 @@ -512,0 +525 @@ inline ULONG REG_RD32(VOID *Ptr, ULONG Addr)
 +#endif
 diff --git a/src/XDK/D3D/draw.cpp b/src/XDK/D3D/draw.cpp
-index 1ed6015..f805b2e 100644
+index 1ed6015..049c09b 100644
 --- a/src/XDK/D3D/draw.cpp
 +++ b/src/XDK/D3D/draw.cpp
 @@ -26,0 +27,42 @@ using D3D::XMETAL_StartPushCount;
@@ -1104,7 +1104,28 @@ index 1ed6015..f805b2e 100644
 +    PORT_NATIVE_DRAW(4, PrimitiveType, VertexCount, 0, pIndexData);   // port: the native path (above)
 @@ -405,0 +453 @@ void WINAPI D3DDevice_DrawIndexedVertices(
 +    PORT_NATIVE_VERTICES(4, VertexCount, 0, pIndexData);   // port: the native path (above)
-@@ -564,0 +613 @@ void WINAPI D3DDevice_Begin(
+@@ -515,0 +564,6 @@ void WINAPI SetState();
++#ifdef JSRF_PORT
++// port: a vertex attribute's current value goes into the native path's constant log too, after
++// the 192 constants (port/host/d3d_native.c)
++extern "C" void __cdecl port_native_constants(DWORD firstDword, const void *pData, DWORD dwords);
++#define PORT_ATTR_DWORD(attr) (192 * 4 + (attr) * 4)
++#endif
+@@ -531,0 +586,6 @@ void WINAPI D3DDevice_SetVertexData2f(
++#ifdef JSRF_PORT
++    {
++        float v[4] = { a, b, 0.0f, 1.0f };   // the GPU's reading of a two-component value
++        port_native_constants(PORT_ATTR_DWORD(Register < 0 ? 0 : Register), v, 4);
++    }
++#endif
+@@ -556,0 +617,6 @@ void WINAPI D3DDevice_SetVertexData4f(
++#ifdef JSRF_PORT
++    {
++        float v[4] = { a, b, c, d };
++        port_native_constants(PORT_ATTR_DWORD(Register < 0 ? 0 : Register), v, 4);
++    }
++#endif
+@@ -564,0 +631 @@ void WINAPI D3DDevice_Begin(
 +    PORT_NATIVE_DRAW(5, PrimitiveType, 0, 0, NULL);   // port: the native path (above)
 diff --git a/src/XDK/D3D/dxgcreate.cpp b/src/XDK/D3D/dxgcreate.cpp
 index eb01ad0..52eea58 100644
@@ -1534,16 +1555,23 @@ index ff33b46..698199a 100644
 @@ -37,0 +41 @@ inline void REG_WR32(void *Ptr, ULONG Addr, ULONG Val)
 +#endif
 diff --git a/src/XDK/D3D/state.cpp b/src/XDK/D3D/state.cpp
-index f450684..86a8145 100644
+index f450684..3920aad 100644
 --- a/src/XDK/D3D/state.cpp
 +++ b/src/XDK/D3D/state.cpp
-@@ -1025,0 +1026,5 @@ DWORD * D3DFASTCALL CommonSetTextureBumpEnv(
+@@ -769,0 +770,5 @@ void WINAPI D3DDevice_SetRenderState_VertexBlend(
 +#ifdef JSRF_PORT
-+// port: the viewport's offset and scale are vertex constants c[59] and c[58] on the GPU; the
-+// native path keeps them in its constant log as they are sent (port/host/d3d_native.c)
++// port: the native path keeps the vertex constants (the viewport's c[58] and c[59] among them) and
++// the attributes' current values in its log as they are sent (port/host/d3d_native.c)
 +extern "C" void __cdecl port_native_constants(DWORD firstDword, const void *pData, DWORD dwords);
 +#endif
-@@ -1082,0 +1088,8 @@ DWORD * D3DFASTCALL CommonSetViewport(
+@@ -819,0 +825,6 @@ VOID WINAPI D3DDevice_SetTextureState_TexCoordIndex(
++#ifdef JSRF_PORT
++        {
++            static const float stomp[4] = { 0.0f, 0.0f, 0.0f, 1.0f };   // 0xff000000 as bytes x..w
++            port_native_constants(192 * 4 + (SLOT_TEXTURE0 + Stage) * 4, stomp, 4);
++        }
++#endif
+@@ -1082,0 +1094,8 @@ DWORD * D3DFASTCALL CommonSetViewport(
 +#ifdef JSRF_PORT
 +            {
 +                float off[4] = { fm41 + xViewport, fm42 + yViewport, fm43, 0.0f };
@@ -1552,14 +1580,14 @@ index f450684..86a8145 100644
 +                port_native_constants(58 * 4, scl, 4);
 +            }
 +#endif
-@@ -1101,0 +1115,6 @@ DWORD * D3DFASTCALL CommonSetViewport(
+@@ -1101,0 +1121,6 @@ DWORD * D3DFASTCALL CommonSetViewport(
 +#ifdef JSRF_PORT
 +        {
 +            float off[4] = { xViewport, yViewport, 0.0f, 0.0f };
 +            port_native_constants(59 * 4, off, 4);
 +        }
 +#endif
-@@ -1460,0 +1480,59 @@ BYTE g_SlotMapping[] =
+@@ -1460,0 +1486,59 @@ BYTE g_SlotMapping[] =
 +
 +#ifdef JSRF_PORT
 +// port: the reserved vertex constants as CommonSetViewport and CommonSetPassthroughProgram set them
