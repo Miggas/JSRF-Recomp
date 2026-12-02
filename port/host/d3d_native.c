@@ -55,7 +55,7 @@ static uint8_t *g_up;
 static volatile uint32_t g_up_put;           /* bytes written, all told (the game's thread) */
 
 static int g_on = -1;
-static unsigned long g_draws, g_lost, g_clears, g_flips;
+static unsigned long g_draws, g_lost, g_clears, g_flips, g_left;
 static unsigned long g_why[D3DN_WHY];      /* draws at the 0x7C tag: drawn here, or why not */
 
 static uint32_t next_seq(uint32_t *seq)
@@ -255,6 +255,25 @@ static int native_draw(uint32_t tag, uint32_t *tris)
         return 0;
     if (!vertex_numbers(&d, idx, 131072u, &n) || !n)
         return 0;
+    {
+        /* DIAGNOSIS (p77, to be removed): RECOMP_D3D_NATIVE_ONLY=fzpt -- only these draws here,
+           the rest back to the executor: f fixed function, z fixed function with a flat composite
+           (the title's depth), p a program, t the passthrough program */
+        static const char *only = (const char *)-1;
+        const float *m = d.ff.composite;
+        char c = d.mode == NV_GL_VS_FF ? (m[12] == 0.0f && m[13] == 0.0f && m[14] == 0.0f && m[15] != 0.0f
+                                          ? 'z' : 'f')
+               : d.mode == 3 ? 't' : 'p';
+        if (only == (const char *)-1) {
+            only = getenv("RECOMP_D3D_NATIVE_ONLY");
+            if (only)
+                port_log("native: RECOMP_D3D_NATIVE_ONLY=%s (diagnosis)\n", only);
+        }
+        if (only && !d.up && !strchr(only, c)) {
+            g_left++;
+            return 0;
+        }
+    }
     why = d3dn_draw(&d, idx, n, tris);
     g_why[why]++;
     if (d.up)                                /* nothing else to draw it from: not drawn */
@@ -310,6 +329,8 @@ static void report(void)
     int i, o;
     o = snprintf(b, sizeof b, "native: %lu draws, %lu clears, %lu swaps, %lu taken too late; at the"
                  " 0x7C tag", g_draws, g_clears, g_flips, g_lost);
+    if (g_left && o < (int)sizeof b)
+        o += snprintf(b + o, sizeof b - (size_t)o, " left to the executor %lu", g_left);
     for (i = 0; i < D3DN_WHY && o < (int)sizeof b; i++)
         if (g_why[i])
             o += snprintf(b + o, sizeof b - (size_t)o, " %s %lu", why[i], g_why[i]);
