@@ -131,6 +131,10 @@ const float (*d3dn_attributes(uint32_t *ever))[4];  /* the 16 attributes' values
 enum { D3DN_DRAWN, D3DN_NO_GPU, D3DN_CXT_WRITE, D3DN_PROGRAM, D3DN_FF_DIRECT,
        D3DN_LOST, D3DN_SPREAD, D3DN_FORMAT, D3DN_RING, D3DN_EMPTY, D3DN_WHY };
 int  d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tris);
+void d3dn_diag_compare(const NativeDraw *d, const uint32_t *idx, uint32_t n, const NvGlState *st,
+                       const NvGlVsState *vs, const uint8_t *slots, uint32_t k, const uint32_t (*attr)[4],
+                       const float (*cval)[4], uint32_t m);   /* DIAGNOSIS (p80) */
+int  d3dn_diag_report(char *buf, int size);
 
 /* d3d_native.c */
 const uint8_t *d3dn_up_data(const NativeDraw *d);  /* an UP draw's vertices; NULL: overwritten */

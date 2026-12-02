@@ -19,6 +19,8 @@ extern int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 extern int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
 extern void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 extern int (*g_nv2a_native_draw)(uint32_t tag, uint32_t *tris);
+extern void (*g_nv2a_diag_draw)(uint32_t tag, const NvGlState *st, const NvGlVsState *vs, const uint8_t *slots,
+                                uint32_t k, const uint32_t (*attr)[4], const float (*cval)[4], uint32_t n_idx);
 extern int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
 extern int (*g_nv2a_native_layout)(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4],
                                    int *nins, uint32_t *need);
@@ -148,74 +150,12 @@ static void vertex_ff(const PortFF *ff, NvGlVsState *vs)
 }
 
 /* A draw's state and vertex shader, over the executor's own */
-/* DIAGNOSIS (p78, to be removed with RECOMP_D3D_NATIVE_ONLY): a program draw left to the executor,
-   what it decoded against what the native path would draw it with */
-static unsigned long g_dx[8];
-static const char *const g_dx_name[8] = { "stage program", "bump", "combiners", "textures", "present",
-                                          "constants", "fog", "draws compared" };
-static void diag_compare(const NativeDraw *d, const NvGlState *st, const NvGlVsState *vs)
-{
-    static int shown[8];
-    uint32_t aever, present = 0, a, k;
-    const float *c;
-    int bad[8] = { 0 }, i;
-    NvGlTexture t0, t1;
-    Nv2aCombiner r0 = st->rc, r1 = d->st.rc;
-    if (!vs || d->mode != NV_GL_VS_PROGRAM || vs->mode != NV_GL_VS_PROGRAM)
-        return;
-    g_dx[7]++;
-    bad[0] = st->rc.stage_program != d->st.rc.stage_program;
-    bad[1] = memcmp(st->rc.bump_mat[1], d->st.rc.bump_mat[1], 3 * 16) != 0
-          || memcmp(st->rc.bump_ls[1], d->st.rc.bump_ls[1], 3 * 8) != 0;
-    r0.stage_program = r1.stage_program = 0;
-    memset(r0.bump_mat, 0, sizeof r0.bump_mat); memset(r1.bump_mat, 0, sizeof r1.bump_mat);
-    memset(r0.bump_ls, 0, sizeof r0.bump_ls); memset(r1.bump_ls, 0, sizeof r1.bump_ls);
-    bad[2] = memcmp(&r0, &r1, sizeof r0) != 0;
-    for (i = 0; i < 4; i++) {
-        t0 = st->tex[i]; t1 = d->st.tex[i];
-        if (!t0.valid && !t1.valid) continue;
-        t0.pitch = t1.pitch = 0; t0.palette = t1.palette = 0;
-        if (memcmp(&t0, &t1, sizeof t0)) bad[3] = 1;
-    }
-    d3dn_attributes(&aever);
-    present = d->has_off | aever;
-    bad[4] = ((present ^ vs->present) & d->need) != 0;
-    d3dn_constants_apply(d->cpos);
-    c = d3dn_constants(NULL);
-    for (k = 0; k < 192 && vs->consts; k++)
-        if (memcmp(c + k * 4, vs->consts + k * 4, 16)) { bad[5] = 1; break; }
-    bad[6] = vs->fog_enable != d->fog_enable
-          || (d->fog_enable && (vs->fog_mode != d->fog_mode || vs->fog_param[0] != d->fog_param[0]
-                                || vs->fog_param[1] != d->fog_param[1]));
-    for (i = 0; i < 7; i++)
-        if (bad[i]) {
-            g_dx[i]++;
-            if (shown[i]++ < 6) {
-                if (i == 0)
-                    port_log("diag: tag %u stage program executor %08x native %08x\n", d->tag,
-                             st->rc.stage_program, d->st.rc.stage_program);
-                else if (i == 4)
-                    port_log("diag: tag %u present executor %04x native %04x need %04x arrays %04x\n",
-                             d->tag, vs->present, present, d->need, d->has_off);
-                else if (i == 5)
-                    port_log("diag: tag %u constant c%u executor %g %g %g %g native %g %g %g %g\n", d->tag, k,
-                             vs->consts[k * 4], vs->consts[k * 4 + 1], vs->consts[k * 4 + 2], vs->consts[k * 4 + 3],
-                             c[k * 4], c[k * 4 + 1], c[k * 4 + 2], c[k * 4 + 3]);
-                else
-                    port_log("diag: tag %u %s differ\n", d->tag, g_dx_name[i]);
-            }
-        }
-    (void)a;
-}
-
 static int native_state(uint32_t tag, NvGlState *st, NvGlVsState *vs)
 {
     static NativeDraw d;                     /* the executor's thread only */
     unsigned i;
     if (!take(tag, &d) || !d.ok)
         return 0;
-    if (getenv("RECOMP_D3D_NATIVE_ONLY"))
-        diag_compare(&d, st, vs);
     for (i = 0; i < sizeof g_fields / sizeof g_fields[0]; i++) {
         const Field *f = &g_fields[i];
         if (f->ps_only && !(d.has_ps && st->rc_seen))
@@ -343,6 +283,18 @@ static int native_draw(uint32_t tag, uint32_t *tris)
     return why == D3DN_DRAWN || why == D3DN_EMPTY;
 }
 
+/* DIAGNOSIS (p80, to be removed with RECOMP_D3D_NATIVE_ONLY): a draw the executor draws, compared */
+static void native_diag_draw(uint32_t tag, const NvGlState *st, const NvGlVsState *vs, const uint8_t *slots,
+                             uint32_t k, const uint32_t (*attr)[4], const float (*cval)[4], uint32_t n_idx)
+{
+    static NativeDraw d;
+    static uint32_t idx[131072];
+    uint32_t n;
+    if (!take(tag, &d) || !d.taken || d.up || !vertex_numbers(&d, idx, 131072u, &n) || !n)
+        return;
+    d3dn_diag_compare(&d, idx, n, st, vs, slots, k, attr, cval, n_idx);
+}
+
 /* ...the executor drawing it: its primitive and vertex numbers */
 static int native_vertices(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n)
 {
@@ -387,14 +339,14 @@ static void report(void)
 {
     static const char *const why[D3DN_WHY] = { "drawn", "no GPU", "constant writes",
         "program", "SetModelView", "constants lost", "spread", "format", "ring full", "no triangles" };
-    char b[512];
+    char b[1024];
     int i, o;
     o = snprintf(b, sizeof b, "native: %lu draws, %lu clears, %lu swaps, %lu taken too late; at the"
                  " 0x7C tag", g_draws, g_clears, g_flips, g_lost);
     if (g_left && o < (int)sizeof b)
         o += snprintf(b + o, sizeof b - (size_t)o, " left to the executor %lu", g_left);
-    for (i = 0; i < 8 && g_dx[7] && o < (int)sizeof b; i++)
-        o += snprintf(b + o, sizeof b - (size_t)o, "%s %s %lu", i ? "," : "; diag:", g_dx_name[i], g_dx[i]);
+    if (o < (int)sizeof b)
+        o += d3dn_diag_report(b + o, (int)sizeof b - o);
     for (i = 0; i < D3DN_WHY && o < (int)sizeof b; i++)
         if (g_why[i])
             o += snprintf(b + o, sizeof b - (size_t)o, " %s %lu", why[i], g_why[i]);
@@ -420,6 +372,8 @@ int d3dn_on(void)
         g_nv2a_native_state = native_state;
         g_nv2a_native_layout = native_layout;
         g_nv2a_native_draw = native_draw;
+        if (getenv("RECOMP_D3D_NATIVE_ONLY"))
+            g_nv2a_diag_draw = native_diag_draw;
         g_nv2a_native_vertices = native_vertices;
         g_nv2a_native_clear = native_clear;
         g_nv2a_native_flip = native_flip;
