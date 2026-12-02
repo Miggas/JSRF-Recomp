@@ -39,6 +39,9 @@ static uint16_t program_entry(const uint32_t (*slots)[4], uint32_t start, Native
     static uint32_t pk[NV2A_VSH_SLOTS][4];
     uint32_t i;
     int n = nv2a_vsh_pack_program(slots, start, pk);
+    d->dg_start = start;                     /* DIAGNOSIS (p82) */
+    if (start < NV2A_VSH_SLOTS)
+        memcpy(d->dg_ins, slots[start], 16);
     d->flat = (uint8_t)nv2a_vsh_program_is_passthrough(slots, start);
     d->nins = (uint32_t)(n > 0 ? n : 0);
     d->prog_hash = hash_words(&pk[0][0], d->nins * 4);
@@ -121,6 +124,8 @@ void d3dn_vertex(void *dev, NativeDraw *d)
     d->cxt_write = (flags & VSHF_WRITE) != 0;
     if (d->mode == NV_GL_VS_PROGRAM)
         d->prog = program_entry((const uint32_t (*)[4])g_slots, DEV_U32(dev, DEV_VSSTART), d);
+        if (DEV_U32(dev, DEV_VSSTART) < NV2A_VSH_SLOTS)   /* DIAGNOSIS (p82) */
+            memcpy(d->dg_dev, (uint8_t *)dev + 0x1798 + DEV_U32(dev, DEV_VSSTART) * 16, 16);
     else if (d->mode == NV_GL_VS_FF)
         port_d3d_ff(&d->ff);
 

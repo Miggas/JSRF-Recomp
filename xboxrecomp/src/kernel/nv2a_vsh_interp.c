@@ -663,3 +663,12 @@ int nv2a_vsh_run(const float in[NV2A_VSH_INPUTS][4], Nv2aVshOutput *out)
     memcpy(out->tex[3], outregs[12], sizeof out->tex[3]);
     return 1;
 }
+
+/* DIAGNOSIS (port p82, to be removed): the start slot, its instruction, whether the decode is current */
+void nv2a_vsh_diag(uint32_t *start, uint32_t ins[4], int *valid, uint32_t *gen)
+{
+    *start = s_start_slot;
+    memcpy(ins, s_program[s_start_slot < NV2A_VSH_SLOTS ? s_start_slot : 0], 16);
+    *valid = s_dec_valid;
+    *gen = s_prog_gen;
+}
