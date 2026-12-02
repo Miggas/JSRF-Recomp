@@ -1,6 +1,7 @@
 /* port/host/d3d_draw.c -- a draw straight to the renderer, from Direct3D's description of it.
 
-   A vertex buffer draw (DrawVertices, DrawIndexedVertices) whose vertex shader the renderer runs:
+   A draw (DrawVertices, DrawIndexedVertices, and the UP draws, their vertices copied at the call
+   by d3d_native.c) whose vertex shader the renderer runs:
    the state (d3d_state.c), the program or fixed-function pipeline, the constants and the attributes'
    values (d3d_vertex.c, d3d_constants.c), and the vertex arrays copied as the game stored them
    into the renderer's vertex ring (nv2a_gl_map_native), then nv2a_gl_draw_raw. The executor only
@@ -121,7 +122,7 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
     static NvGlVsState vs;
     const uint32_t (*prog)[4] = NULL;
     const float (*aval)[4];
-    const uint8_t *gm = (const uint8_t *)xbox_GetMemoryOffset();
+    const uint8_t *gm = (const uint8_t *)xbox_GetMemoryOffset(), *base = gm;
     uint32_t need, present = 0, aever, a, i, k = 0, lo = 0xFFFFFFFFu, hi = 0, span, m, ns = 0, nk = 0;
     uint8_t slots[16];
     uint32_t ord[16], boff[16], ext[16], len[16], str[16];
@@ -217,14 +218,20 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
             ns++;
         }
     }
+    if (d->up && !(base = d3dn_up_data(d)))
+        return D3DN_LOST;
     for (i = 0; i < ns; i++) {
         if (!str[i])
             return D3DN_FORMAT;
-        src[i] = gm + boff[i] + (size_t)lo * str[i];
+        src[i] = base + boff[i] + (size_t)lo * str[i];
         len[i] = (span - 1) * str[i] + ext[i];
     }
     if (!nv2a_gl_map_native(k, at, (const float (*)[4])cval, ns, src, len, str))
         return D3DN_RING;
+    if (d->up && !d3dn_up_data(d)) {         /* overwritten while it was copied */
+        nv2a_gl_unmap_raw();
+        return D3DN_LOST;
+    }
 
     /* the state */
     st = d->st;

@@ -285,6 +285,11 @@ Changes inside `port/jet2/` (all marked `// port:`):
 - (2026-12-02) p74: the passthrough program's draws (XYZRHW: HUD, 2D) natively too: the program
   CommonSetPassthroughProgram loads, drawn flat with the title's depth. Draws with no triangle
   (points, lines) are counted and not drawn, as the executor did.
+  Confirmed: looks the same as p73; at the tag 683,380 of 687,474 drawn natively.
+- (2026-12-02) p75: UP draws (DrawVerticesUP, DrawIndexedVerticesUP) natively: the vertices
+  copied at the call into a ring of the port's (an indexed draw's in index order), the 0x7C tag
+  in place of BEGIN_END and the inline array. The draw tag is cleared after a native draw, so a
+  later draw the executor decodes (the swap's copy, Begin/End) no longer takes its state.
 
 ## Next
 

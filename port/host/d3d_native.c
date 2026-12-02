@@ -47,6 +47,13 @@ static uint32_t g_fseq;
 static uint32_t *g_idx;
 static uint32_t g_idx_put;                   /* indices written, all told */
 
+/* UP draws' vertices, copied at the call (the game's buffer is its own again once the call
+   returns); a draw's copy is one piece, never across the end */
+#define UP_RING  (4u << 20)
+#define UP_CHUNK (UP_RING / 4)                /* the largest copy */
+static uint8_t *g_up;
+static volatile uint32_t g_up_put;           /* bytes written, all told (the game's thread) */
+
 static int g_on = -1;
 static unsigned long g_draws, g_lost, g_clears, g_flips;
 static unsigned long g_why[D3DN_WHY];      /* draws at the 0x7C tag: drawn here, or why not */
@@ -250,6 +257,8 @@ static int native_draw(uint32_t tag, uint32_t *tris)
         return 0;
     why = d3dn_draw(&d, idx, n, tris);
     g_why[why]++;
+    if (d.up)                                /* nothing else to draw it from: not drawn */
+        return 1;
     return why == D3DN_DRAWN || why == D3DN_EMPTY;
 }
 
@@ -257,7 +266,7 @@ static int native_draw(uint32_t tag, uint32_t *tris)
 static int native_vertices(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n)
 {
     static NativeDraw d;
-    if (!take(tag, &d) || !d.taken || !vertex_numbers(&d, idx, max, n))
+    if (!take(tag, &d) || !d.taken || d.up || !vertex_numbers(&d, idx, max, n))
         return 0;
     *prim = d.prim;
     return 1;
@@ -318,7 +327,8 @@ int d3dn_on(void)
         g_ring = (NativeDraw *)calloc(RING, sizeof(NativeDraw));
         g_cring = (Clear *)calloc(CRING, sizeof(Clear));
         g_idx = (uint32_t *)malloc(IDX_RING * sizeof(uint32_t));
-        if (!g_ring || !g_cring || !g_idx || !d3dn_vertex_init() || !d3dn_constants_init())
+        g_up = (uint8_t *)malloc(UP_RING);
+        if (!g_ring || !g_cring || !g_idx || !g_up || !d3dn_vertex_init() || !d3dn_constants_init())
             g_on = 0;
     }
     if (g_on) {
@@ -366,6 +376,7 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
     d = &g_ring[seq % RING];
     d->tag = 0;                              /* not a match while it is being filled */
     d->kind = kind;
+    d->up = 0;
     d->ok = d3dn_state(dev, &d->st);
     d->has_ps = DEV_PTR(dev, DEV_PIXELSHADER) != NULL;
     d3dn_vertex(dev, d);
@@ -380,6 +391,18 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
 
 /* After SetStateVB: the draw's vertex numbers kept here, for the library to push the 0x7C tag in
    place of BEGIN_END and the indices; 0 to push them itself */
+/* What the draw takes after the library's state flush */
+static void after_state(NativeDraw *d)
+{
+    uint32_t i;
+    d3dn_passthrough(d);
+    d->st.rc.stage_program = g_stage_program;
+    for (i = 0; i < 4; i++) {
+        memcpy(d->st.rc.bump_mat[i], g_bump[i], 16);
+        memcpy(d->st.rc.bump_ls[i], &g_bump[i][4], 8);
+    }
+}
+
 uint32_t __cdecl port_native_draw_vertices(uint32_t kind, uint32_t count, uint32_t start, const void *pindex)
 {
     NativeDraw *d;
@@ -401,14 +424,54 @@ uint32_t __cdecl port_native_draw_vertices(uint32_t kind, uint32_t count, uint32
     } else
         d->first = start;
     d->count = count;
-    d3dn_passthrough(d);
-    d->st.rc.stage_program = g_stage_program;
-    for (i = 0; i < 4; i++) {
-        memcpy(d->st.rc.bump_mat[i], g_bump[i], 16);
-        memcpy(d->st.rc.bump_ls[i], &g_bump[i][4], 8);
-    }
+    after_state(d);
     d->taken = 1;
     return TAG_VERTICES | g_seq;
+}
+
+/* After SetStateUP: an UP draw's vertices copied here (an indexed one's in index order, so it
+   draws as a run), for the library to push the 0x7C tag in place of BEGIN_END and the inline
+   vertices; 0 to push them itself */
+uint32_t __cdecl port_native_draw_up(uint32_t kind, uint32_t count, const void *pindex, const void *data,
+                                     uint32_t stride)
+{
+    NativeDraw *d;
+    uint32_t i, bytes, p;
+    uint8_t *dst;
+    if (g_on <= 0)
+        return 0;
+    d = &g_ring[g_seq % RING];
+    bytes = count * stride;
+    if (d->tag != g_seq || d->kind != kind || d->layout != 1 || !count || count > 131072u
+            || !data || !stride || stride > 255 || bytes > UP_CHUNK || (kind == 2 && !pindex))
+        return 0;
+    p = g_up_put;
+    if ((p % UP_RING) + bytes > UP_RING)
+        p += UP_RING - p % UP_RING;          /* to the start: one piece */
+    dst = g_up + p % UP_RING;
+    if (kind == 1)
+        memcpy(dst, data, bytes);
+    else
+        for (i = 0; i < count; i++)
+            memcpy(dst + i * stride, (const uint8_t *)data + ((const uint16_t *)pindex)[i] * stride, stride);
+    g_up_put = p + bytes;
+    for (i = 0; i < 16; i++)
+        d->fmt[i] = (d->fmt[i] & 0xFF) | (stride << 8);
+    d->up = 1;
+    d->up_pos = p;
+    d->layout = 2;
+    d->first = 0;
+    d->count = count;
+    after_state(d);
+    d->taken = 1;
+    return TAG_VERTICES | g_seq;
+}
+
+const uint8_t *d3dn_up_data(const NativeDraw *d)
+{
+    if (g_up_put - d->up_pos > UP_RING - UP_CHUNK)   /* the copies since may have reached it */
+        return NULL;
+    return g_up + d->up_pos % UP_RING;
 }
 
 uint32_t __cdecl port_native_clear(void *dev, uint32_t flags, uint32_t color, uint32_t zs, uint32_t rh,

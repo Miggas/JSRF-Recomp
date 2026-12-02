@@ -91,7 +91,7 @@ typedef struct {
     NvGlState st;                    /* d3d_state.c */
     /* the vertex side (d3d_vertex.c) */
     uint8_t  mode;                   /* NV_GL_VS_FF, NV_GL_VS_PROGRAM, or 3: the passthrough program */
-    uint8_t  layout;                 /* 0 none, 1 type and size, 2 also stride and address */
+    uint8_t  layout;                 /* 0 none, 1 type, size and offset (UP), 2 also stride and address */
     uint16_t prog;                   /* the program cache's entry, 0xFFFF none */
     uint32_t prog_hash, nins, need;  /* the program, its length, the inputs the draw reads */
     uint32_t fmt[16], off[16], has_off;
@@ -103,6 +103,8 @@ typedef struct {
     uint32_t prim, count, first, idx_pos, cpos;
     uint8_t  taken;                  /* the native path holds its vertices */
     uint8_t  cxt_write;              /* the program may write constants (VERTEXSHADER_WRITE) */
+    uint8_t  up;                     /* an UP draw: its vertices copied here, off[] within one */
+    uint32_t up_pos;                 /* ...where in the copy ring (d3dn_up_data) */
 } NativeDraw;
 
 /* d3d_state.c */
@@ -130,6 +132,7 @@ enum { D3DN_DRAWN, D3DN_NO_GPU, D3DN_CXT_WRITE, D3DN_PROGRAM, D3DN_FF_DIRECT,
 int  d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tris);
 
 /* d3d_native.c */
+const uint8_t *d3dn_up_data(const NativeDraw *d);  /* an UP draw's vertices; NULL: overwritten */
 int  d3dn_on(void);                                 /* set up on first use; 0: RECOMP_D3D_NATIVE=0 */
 
 #endif

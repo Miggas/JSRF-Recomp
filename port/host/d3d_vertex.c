@@ -136,6 +136,13 @@ void d3dn_vertex(void *dev, NativeDraw *d)
             if (kind >= 3 && sat != SIZEANDTYPE_DISABLED && st->vb) {
                 d->off[i] = d3dn_gpu_va(st->vb[1] + sl[1] + st->offset + ib * st->stride);
                 d->has_off |= 1u << i;
+            } else if (kind <= 2 && sat != SIZEANDTYPE_DISABLED) {
+                /* an UP draw's vertices are the call's own, stream 0: the offset in a vertex;
+                   the stride and the data come with them (port_native_draw_up) */
+                if (sl[0] & 15)
+                    d->layout = 0;
+                d->off[i] = sl[1];
+                d->has_off |= 1u << i;
             }
         }
     }

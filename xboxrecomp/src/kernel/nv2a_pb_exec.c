@@ -7264,6 +7264,7 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
                 s_gpu.tris_drawn += tris;
                 if (tris)
                     note_drawn();
+                g_nv2a_draw_tag = 0;               /* drawn: not a later draw's state */
                 return;
             }
             if (g_nv2a_native_vertices
