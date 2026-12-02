@@ -65,13 +65,13 @@ static uint32_t triangles(uint32_t prim, const uint32_t *idx, uint32_t n, uint32
     return m;
 }
 
-/* GL's depth for 3D, the title's own for flat layers: the passthrough program's, and a
+/* GL's depth for 3D, the title's own for flat layers: the unfogged passthrough program's, and a
    fixed-function composite with no perspective (w row 0 0 0 c) (the executor's zdirect_wanted) */
 static int title_depth(const NativeDraw *d)
 {
     const float *m = d->ff.composite;
     if (d->mode == 3)
-        return 1;
+        return d->flat;
     return d->mode == NV_GL_VS_FF && m[12] == 0.0f && m[13] == 0.0f && m[14] == 0.0f && m[15] != 0.0f;
 }
 
@@ -237,7 +237,7 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
     st = d->st;
     st.surf_host = (uint8_t *)gm + st.surf_va;
     st.zdirect_off = !title_depth(d);
-    st.screen_space = d->mode == 3;          /* positions already on the screen: drawn flat */
+    st.screen_space = d->mode == 3 && d->flat;   /* positions already on the screen: drawn flat */
     memset(&vs, 0, sizeof vs);
     vs.mode = d->mode == 3 ? NV_GL_VS_PROGRAM : d->mode;
     vs.present = present;

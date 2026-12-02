@@ -377,6 +377,7 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
     d->tag = 0;                              /* not a match while it is being filled */
     d->kind = kind;
     d->up = 0;
+    d->flat = 0;
     d->ok = d3dn_state(dev, &d->st);
     d->has_ps = DEV_PTR(dev, DEV_PIXELSHADER) != NULL;
     d3dn_vertex(dev, d);

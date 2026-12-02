@@ -57,12 +57,16 @@ static uint16_t program_entry(const uint32_t (*slots)[4], uint32_t start, Native
 
 /* The passthrough program (XYZRHW vertices: positions already on the screen), as
    CommonSetPassthroughProgram loads it for the fog in use; it may be chosen while the library
-   flushes its state, so a draw takes it after (d3dn_passthrough, from port_native_draw_vertices) */
+   flushes its state, so a draw takes it after (d3dn_passthrough, from port_native_draw_vertices).
+   Only the one without fog is drawn flat with the title's depth: the fogged ones (z or w fog) carry
+   things placed in the scene (99th Street's signs), drawn with the depth the 3D around them has,
+   as the executor drew them (its nv2a_vsh_is_passthrough matches the unfogged program alone) */
 static uint32_t g_pass[NV2A_VSH_SLOTS][4];
-static uint32_t g_pass_n;
+static uint32_t g_pass_n, g_pass_flat;
 
-void __cdecl port_native_passthrough(const uint32_t *slots, uint32_t count)
+void __cdecl port_native_passthrough(const uint32_t *slots, uint32_t count, uint32_t no_fog)
 {
+    g_pass_flat = no_fog != 0;
     if (count > NV2A_VSH_SLOTS)
         count = NV2A_VSH_SLOTS;
     memcpy(g_pass, slots, count * 16);
@@ -73,8 +77,10 @@ void __cdecl port_native_passthrough(const uint32_t *slots, uint32_t count)
 
 void d3dn_passthrough(NativeDraw *d)
 {
-    if (d->mode == 3 && g_pass_n)
+    if (d->mode == 3 && g_pass_n) {
         d->prog = program_entry((const uint32_t (*)[4])g_pass, 0, d);
+        d->flat = (uint8_t)g_pass_flat;
+    }
 }
 
 /* The draw's program as the renderer takes it, and its generation; NULL when the entry has been
