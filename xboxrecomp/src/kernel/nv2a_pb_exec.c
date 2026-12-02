@@ -138,31 +138,22 @@ void xbox_Nv2aSetSemaphoreVA(uint32_t va)
         sem_write(s_sem_last);
 }
 
-/* Draw tags (the native port's shadow check of its own Direct3D path): a
- * NO_OPERATION whose argument has 0x7F in its top byte carries the number of
- * the title's draw that follows, and every draw this executor builds a GL
- * state for is shown to the observer with the last tag seen. Unset (the
- * recomp), nothing happens. D3D's own NO_OPERATION arguments are 1-9. */
+/* The native port's hooks (port/host/d3d_native.c). Unset (the recomp),
+ * nothing happens. A NO_OPERATION whose argument has 0x7F in its top byte
+ * carries the number of the title's draw that follows (D3D's own NO_OPERATION
+ * arguments are 1-9); the native path's state for the draw with that number
+ * replaces what it holds of st (and of vs, when given), taken from Direct3D
+ * at the game's draw call. Returns 1 when it did. */
 uint32_t g_nv2a_draw_tag;
-void (*g_nv2a_draw_observer)(const NvGlState *st, uint32_t tag);
-/* ...and the vertex side of the same draws (the GPU vertex path only): the
- * program or fixed-function state, the 16 attribute arrays as
- * {offset, type, size, stride}, and the primitive and its vertex indices. */
-void (*g_nv2a_vertex_observer)(const NvGlVsState *vs, const uint32_t (*attr)[4], uint32_t prim,
-                               const uint32_t *idx, uint32_t nidx, uint32_t tag);
-/* ...and the native path's own state for the draw with that tag: it replaces
- * what it holds of st (and of vs, when given) with the state taken from
- * Direct3D at the game's draw call. Returns 1 when it did. Called after the
- * observers, so they still compare the decoder's own state. */
 int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 /* The same for clears: D3D's Clear tags each rectangle it clears, and the
- * native path compares the clear the executor is about to do with the one
- * the game asked for and may replace it (and st's surface). */
+ * native path replaces the clear (and st's surface) with the one the game
+ * asked for. */
 uint32_t g_nv2a_clear_tag;
 int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
 /* ...and for the frame a flip shows: D3D's Swap tags itself, and at
- * FLIP_STALL the native path compares the surface the executor would show
- * (the last one drawn into) with the one Swap named, and may replace it. */
+ * FLIP_STALL the native path replaces the surface the executor would show
+ * (the last one drawn into) with the one Swap named. */
 uint32_t g_nv2a_flip_tag;
 void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 /* ...and a draw's vertices: D3D's DrawVertices and DrawIndexedVertices may
@@ -178,24 +169,12 @@ int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint3
  * the one decoded from the methods (step 1 of drawing without the push
  * buffer). Returns 1 when it has them. */
 int (*g_nv2a_native_layout)(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4],
-                            int *nins, uint32_t *need, float (*cval)[4], uint32_t *cever);
+                            int *nins, uint32_t *need);
 static struct {
     int active, mode, nins;
     const uint32_t (*prog)[4];
-    uint32_t need, cever;
-    float cval[16][4];                     /* the attributes' current values, and which were ever set */
-    unsigned long drawn, need_differs, kind_differs, cval_differs, cval_shown;
+    uint32_t need;
 } s_nat_over;
-void nv2a_exec_native_stats2(unsigned long *cval_differs)
-{
-    *cval_differs = s_nat_over.cval_differs;
-}
-void nv2a_exec_native_stats(unsigned long *drawn, unsigned long *need_differs, unsigned long *kind_differs)
-{
-    *drawn = s_nat_over.drawn;
-    *need_differs = s_nat_over.need_differs;
-    *kind_differs = s_nat_over.kind_differs;
-}
 
 static uint32_t dma_resolve(uint32_t offset)
 {
@@ -3322,8 +3301,6 @@ static void gl_submit(uint32_t n)
     }
     if (m < 3 || !gl_state(&st))
         return;
-    if (g_nv2a_draw_observer)
-        g_nv2a_draw_observer(&st, g_nv2a_draw_tag);
     if (g_nv2a_native_state)
         g_nv2a_native_state(g_nv2a_draw_tag, &st, NULL);
     st.ws_k = ws_k_for(s_fog_direct ? XK_PRE                      /* v187 */
@@ -4688,17 +4665,13 @@ static int gl_transform(int kind, float zmax)
             && !(kind == XK_PROGRAM && nv2a_vsh_writes_constants())) {
         uint32_t need = 0, present = 0, a, k = 0;
         float tmp[4];
-        if (s_nat_over.active && (kind == XK_PROGRAM) != (s_nat_over.mode == NV_GL_VS_PROGRAM)) {
-            s_nat_over.kind_differs++;             /* the executor's own reading of the draw */
-            s_nat_over.active = 0;
-        }
+        if (s_nat_over.active && (kind == XK_PROGRAM) != (s_nat_over.mode == NV_GL_VS_PROGRAM))
+            s_nat_over.active = 0;                 /* the executor read the draw otherwise: its own */
         if (kind == XK_PROGRAM && s_nat_over.active && s_nat_over.prog && s_nat_over.nins > 0) {
             /* step 1: Direct3D's program and the inputs it reads */
             if (!nv2a_gl_prepare_vsh(s_nat_over.prog, s_nat_over.nins))
                 goto cpu_path;
             need = s_nat_over.need;
-            if (need != nv2a_vsh_input_mask()) s_nat_over.need_differs++;
-            s_nat_over.drawn++;
         } else if (kind == XK_PROGRAM) {
             int nins = vsh_packed(NULL);
             if (!nins)
@@ -4707,20 +4680,7 @@ static int gl_transform(int kind, float zmax)
                 goto cpu_path;                     /* its shader did not build */
             need = nv2a_vsh_input_mask();
         } else if (s_nat_over.active) {
-            int c;
-            uint32_t own = (1u << 0) | (1u << 3) | (1u << 4) | (0xFu << 9);
-            if (s_gpu.ff_skin_mode)
-                own |= 1u << 1;
-            if (s_gpu.ff_lighting && !ff_lighting_off())
-                own |= 1u << 2;
-            for (a = 0; a < 4; a++)
-                for (c = 0; c < 4; c++)
-                    if (s_gpu.ff_texgen[a][c] == 0x2402 || s_gpu.ff_texgen[a][c] == 0x8511
-                            || s_gpu.ff_texgen[a][c] == 0x8512)
-                        own |= 1u << 2;
             need = s_nat_over.need;
-            if (need != own) s_nat_over.need_differs++;
-            s_nat_over.drawn++;
         } else {
             int c;
             need = (1u << 0) | (1u << 3) | (1u << 4) | (0xFu << 9);
@@ -4737,28 +4697,6 @@ static int gl_transform(int kind, float zmax)
         for (a = 0; a < NV_VERTEX_ATTRS && a < 16; a++)
             if (fetch_attr(&s_gpu.attr[a], s_gpu.idx[0], tmp))
                 present |= 1u << a;
-        if (s_nat_over.active) {
-            /* step 3's check: the native path's value of each input the draw reads with no array */
-            uint32_t bad = 0;
-            for (a = 0; a < 16; a++) {
-                const VertexAttr *va = &s_gpu.attr[a];
-                if (!(need & (1u << a)) || (va->size && va->stride)) continue;
-                if (((present >> a) & 1) != ((s_nat_over.cever >> a) & 1)
-                        || ((present >> a) & 1 && (fetch_attr(va, 0, tmp),
-                                                   memcmp(tmp, s_nat_over.cval[a], sizeof tmp)))) {
-                    bad = 1;
-                    if (s_nat_over.cval_shown < 8) {
-                        s_nat_over.cval_shown++;
-                        fprintf(stderr, "native: input %u with no array: decoded %s (%g %g %g %g), native %s"
-                                " (%g %g %g %g)\n", a, (present >> a) & 1 ? "set" : "unset", tmp[0], tmp[1],
-                                tmp[2], tmp[3], (s_nat_over.cever >> a) & 1 ? "set" : "unset",
-                                s_nat_over.cval[a][0], s_nat_over.cval[a][1], s_nat_over.cval[a][2],
-                                s_nat_over.cval[a][3]);
-                    }
-                }
-            }
-            s_nat_over.cval_differs += bad;
-        }
         for (a = 0; a < 16; a++)
             if ((need & present) & (1u << a))
                 s_vx.slots[k++] = (uint8_t)a;
@@ -4926,16 +4864,11 @@ static void gl_draw_batch(void)
         s_raw_active = 0;
         return;
     }
-    if (g_nv2a_draw_observer)
-        g_nv2a_draw_observer(&st, g_nv2a_draw_tag);
     if (!s_raw_active && g_nv2a_native_state)
         g_nv2a_native_state(g_nv2a_draw_tag, &st, NULL);
     if (s_raw_active) {
         NvGlVsState vs;
         build_vs_state(&vs, s_vx.kind);
-        if (g_nv2a_vertex_observer)
-            g_nv2a_vertex_observer(&vs, (const uint32_t (*)[4])s_gpu.attr, s_gpu.prim, s_gpu.idx,
-                                   s_gpu.idx_count, g_nv2a_draw_tag);
         if (g_nv2a_native_state)
             g_nv2a_native_state(g_nv2a_draw_tag, &st, &vs);
         st.zdirect_off = 0;                    /* the shader decides per vertex */
@@ -6520,21 +6453,6 @@ static int imm_vertex_method(uint32_t method, uint32_t param)
     uint32_t attr, c;
     float *a;
     v.u = param;
-    {
-        /* diagnosis (port p70): the first value given each attribute, and by which method */
-        static uint32_t seen;
-        uint32_t at = 0xFF;
-        if (method >= 0x1880 && method < 0x1880 + 16 * 8) at = (method - 0x1880) / 8;
-        else if (method >= 0x1A00 && method < 0x1A00 + 16 * 16) at = (method - 0x1A00) / 16;
-        else if (method >= 0x1940 && method < 0x1940 + 16 * 4) at = (method - 0x1940) / 4;
-        else if (method >= 0x1900 && method < 0x1900 + 16 * 4) at = (method - 0x1900) / 4;
-        else if (method >= 0x1980 && method < 0x1980 + 16 * 8) at = (method - 0x1980) / 8;
-        if (at < 16 && !(seen & (1u << at))) {
-            seen |= 1u << at;
-            fprintf(stderr, "[GPU] attribute %u first given a value by method %04X (%08X), after draw tag %u\n",
-                    at, method, param, g_nv2a_draw_tag);
-        }
-    }
 
     if (method >= NV097_SET_VERTEX4F && method < NV097_SET_VERTEX4F + 16) {
         c = (method - NV097_SET_VERTEX4F) / 4;
@@ -7349,7 +7267,7 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
                 g_nv2a_draw_tag = tag;
                 if (g_nv2a_native_layout
                         && g_nv2a_native_layout(tag, attr, &mode, &s_nat_over.prog, &s_nat_over.nins,
-                                                &s_nat_over.need, s_nat_over.cval, &s_nat_over.cever)) {
+                                                &s_nat_over.need)) {
                     int a;
                     for (a = 0; a < NV_VERTEX_ATTRS && a < 16; a++) {
                         s_gpu.attr[a].offset = attr[a][0];

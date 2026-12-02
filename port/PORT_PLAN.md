@@ -15,6 +15,17 @@ can go straight to our renderer.
 
 ## Rules
 
+- **A clean port, not spaghetti (decided 2026-12-02).** The port ends up as its own layered
+  code, not the recomp's emulation-shaped code bolted on: the game (Jet2) → Direct3D 8 (Xbox),
+  DirectSound and XAPI implemented in the port's host → a small renderer interface shaped around
+  what Direct3D needs (resources, state, draws), not around OpenGL calls (today's `nv2a_rb.h`:
+  uniform locations, texture units) or NV2A registers → native OpenGL and Vulkan backends (no
+  OpenGL-on-Vulkan `glvk` layer). Xbox vertex shaders and combiners are translated to GLSL/SPIR-V
+  once, when created, not interpreted per draw. The recomp's picture features (widescreen, HUD
+  scale, see-through, boost) come over as passes of the renderer, not patches in a decoder.
+  Code from the recomp is moved and tidied into this shape, not linked in as it is. The interim
+  pieces (push buffer, executor and decoder, `nv2a_bridge`, the shadow compare) are deleted when
+  stage 3 is done.
 - Build with Zig/clang only, as the recomp does: no Xbox SDK, no Microsoft compiler.
   Our own headers stand in for the XDK's (`xtl.h`, Direct3D 8 for Xbox, XAPI), written
   from what the code uses.
@@ -43,8 +54,8 @@ can go straight to our renderer.
    game's memory at the addresses it expects (a 32-bit process can map 0x00010000 up,
    so a game pointer and our pointer are the same and the renderer's translation is
    none).
-3. **Drawing without the GPU's commands**: Direct3D 8 (Xbox) implemented on our
-   renderer's backends (`nv2a_rb.h`: OpenGL and Vulkan) directly, as Jet2PC does on
+3. **Drawing without the GPU's commands**: Direct3D 8 (Xbox) implemented on the port's
+   own renderer interface (see Rules) with OpenGL and Vulkan backends, as Jet2PC does on
    D3D11: no pushbuffer written and read back, no CPU vertex programs where the GPU
    can run them. The recomp's renderer work (widescreen, see-through glass, the sun
    and lens flare, the boost effect, the HUD scale) moves over where it fits.
@@ -243,14 +254,35 @@ Changes inside `port/jet2/` (all marked `// port:`):
   (matching code). On the Xbox that is the origin; in a 32-bit Windows process an address above
   1 GB is not, and in some runs the can thrown to the counter showed for a frame by the trick
   counter. Now the origin. **Watching**: no repeat in several runs, not yet called fixed.
+- (2026-12-02) The renderer the port uses today: the recomp's OpenGL backend (3.3 core,
+  `#version 330 core`); `build_port.sh` does not build the Vulkan backend. `nv2a_rb.h` is
+  OpenGL-shaped and the recomp's Vulkan backend sits on `glvk` (OpenGL calls on Vulkan), so
+  under the clean-port rule neither is carried over as it is.
+- (2026-12-02) p67: step 1, the executor's GPU vertex path takes the draw's arrays, program and
+  inputs from Direct3D at the 0x7C tag (need and kind matched the decoder at every draw). p68:
+  `CAlertableThread::Suspend` made cooperative (a `SuspendThread` landing inside the heap hung
+  the start-up). p69: the attributes' current values (SetVertexData*, the texture coordinate
+  stomp) logged with the constants; inputs 3 and 4 still differ at some draws, source unknown.
+- (2026-12-02) p71: **cleanup**. The checks of the parts proven equal (observers, comparison
+  tables, reports, per-feature switches, the p65/p70 diagnostics, `port_d3d_reserved`) are gone;
+  only `RECOMP_D3D_NATIVE=0` remains. `host/d3d_native.c` split by job:
+  - `d3d_state.c`: render target, raster state, textures, combiners (`NvGlState`);
+  - `d3d_vertex.c`: program cache, vertex arrays, fog, fixed function;
+  - `d3d_constants.c`: the constant and attribute log and its image;
+  - `d3d_native.c`: the per-draw ring, the library's entry points and the executor's hooks;
+  - `d3d_native.h`: what they share.
 
 ## Next
 
-1. Stage 3 proper, no push buffers: (a) a native draw path (map_native from Direct3D's vertex
-   layout, draw_raw with Direct3D's state) run at the 0x7C tag in place of the executor's; (b)
-   the executor's adjustments moved to it; (c) Begin/End, UP draws and the swap's copy native;
-   (d) a command queue of the port's own to the renderer's thread, fences from it, and the
-   push buffer no longer written.
+1. Stage 3 proper, no push buffers, in this order:
+   1. a native draw path (map_native from Direct3D's vertex layout, draw_raw with Direct3D's
+      state) run at the 0x7C tag in place of the executor's;
+   2. Begin/End, UP draws, the swap's copy and the attributes' current values native;
+   3. a command queue of the port's own to the renderer's thread, fences from it, and the push
+      buffer no longer written;
+   4. the executor's picture adjustments (widescreen, HUD, see-through) moved to the native path.
+   - Under the clean-port rule: design the port's renderer interface first (Direct3D-shaped),
+     put the OpenGL backend under it, then a native Vulkan backend under the same interface.
 2. Longer play-testing for game-side bugs (freezes, crashes, saves).
 3. Linux (i386) and the Steam Deck; then the launcher building and running the port.
 4. Stage 2 leftovers: the `X*` section/launch functions still stubbed.
