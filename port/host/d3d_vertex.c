@@ -58,26 +58,28 @@ static uint16_t program_entry(const uint32_t (*slots)[4], uint32_t start, Native
     return (uint16_t)i;
 }
 
-/* The passthrough program (XYZRHW vertices: positions already on the screen), as
-   CommonSetPassthroughProgram loads it for the fog in use; it may be chosen while the library
-   flushes its state, so a draw takes it after (d3dn_passthrough, from port_native_draw_vertices) */
-static uint32_t g_pass[NV2A_VSH_SLOTS][4];
-static uint32_t g_pass_n;
+/* The GPU's program memory as the library loads it: LoadVertexShader (ShadowVertexShaderState), the
+   passthrough program CommonSetPassthroughProgram loads at slot 0 for the fog in use, and
+   RestoreVertexShaders. The device's own copy (m_VertexShaderProgramSlots) does not see the
+   passthrough program: a vertex program selected again at slot 0 after a passthrough draw, not
+   loaded again, runs the passthrough program on the GPU (99th Street's sign). */
+static uint32_t g_slots[NV2A_VSH_SLOTS][4];
 
-void __cdecl port_native_passthrough(const uint32_t *slots, uint32_t count)
+void __cdecl port_native_program(uint32_t first, const void *data, uint32_t n)
 {
-    if (count > NV2A_VSH_SLOTS)
-        count = NV2A_VSH_SLOTS;
-    memcpy(g_pass, slots, count * 16);
-    if (count < NV2A_VSH_SLOTS)
-        memset(g_pass[count], 0, 16);        /* no instruction past the last: the end */
-    g_pass_n = count;
+    if (first >= NV2A_VSH_SLOTS * 4)
+        return;
+    if (first + n > NV2A_VSH_SLOTS * 4)
+        n = NV2A_VSH_SLOTS * 4 - first;
+    memcpy(&g_slots[0][0] + first, data, n * 4);
 }
 
+/* The passthrough program may be loaded while the library flushes its state, so a passthrough
+   draw takes its program after (from port_native_draw_vertices) */
 void d3dn_passthrough(NativeDraw *d)
 {
-    if (d->mode == 3 && g_pass_n)
-        d->prog = program_entry((const uint32_t (*)[4])g_pass, 0, d);
+    if (d->mode == 3)
+        d->prog = program_entry((const uint32_t (*)[4])g_slots, 0, d);
 }
 
 /* The draw's program as the renderer takes it, and its generation; NULL when the entry has been
@@ -118,8 +120,7 @@ void d3dn_vertex(void *dev, NativeDraw *d)
     d->nins = d->need = 0;
     d->cxt_write = (flags & VSHF_WRITE) != 0;
     if (d->mode == NV_GL_VS_PROGRAM)
-        d->prog = program_entry((const uint32_t (*)[4])((uint8_t *)dev + DEV_VSSLOTS),
-                                DEV_U32(dev, DEV_VSSTART), d);
+        d->prog = program_entry((const uint32_t (*)[4])g_slots, DEV_U32(dev, DEV_VSSTART), d);
     else if (d->mode == NV_GL_VS_FF)
         port_d3d_ff(&d->ff);
 

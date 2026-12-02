@@ -19,8 +19,6 @@ extern int (*g_nv2a_native_state)(uint32_t tag, NvGlState *st, NvGlVsState *vs);
 extern int (*g_nv2a_native_clear)(uint32_t tag, NvGlState *st, NvGlClearOp *c);
 extern void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
 extern int (*g_nv2a_native_draw)(uint32_t tag, uint32_t *tris);
-extern void (*g_nv2a_diag_draw)(uint32_t tag, const NvGlState *st, const NvGlVsState *vs, const uint8_t *slots,
-                                uint32_t k, const uint32_t (*attr)[4], const float (*cval)[4], uint32_t n_idx);
 extern int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
 extern int (*g_nv2a_native_layout)(uint32_t tag, uint32_t (*attr)[4], int *mode, const uint32_t (**prog)[4],
                                    int *nins, uint32_t *need);
@@ -57,7 +55,7 @@ static uint8_t *g_up;
 static volatile uint32_t g_up_put;           /* bytes written, all told (the game's thread) */
 
 static int g_on = -1;
-static unsigned long g_draws, g_lost, g_clears, g_flips, g_left;
+static unsigned long g_draws, g_lost, g_clears, g_flips;
 static unsigned long g_why[D3DN_WHY];      /* draws at the 0x7C tag: drawn here, or why not */
 
 static uint32_t next_seq(uint32_t *seq)
@@ -257,42 +255,11 @@ static int native_draw(uint32_t tag, uint32_t *tris)
         return 0;
     if (!vertex_numbers(&d, idx, 131072u, &n) || !n)
         return 0;
-    {
-        /* DIAGNOSIS (p77, to be removed): RECOMP_D3D_NATIVE_ONLY=fzpt -- only these draws here,
-           the rest back to the executor: f fixed function, z fixed function with a flat composite
-           (the title's depth), p a program, t the passthrough program */
-        static const char *only = (const char *)-1;
-        const float *m = d.ff.composite;
-        char c = d.mode == NV_GL_VS_FF ? (m[12] == 0.0f && m[13] == 0.0f && m[14] == 0.0f && m[15] != 0.0f
-                                          ? 'z' : 'f')
-               : d.mode == 3 ? 't' : 'p';
-        if (only == (const char *)-1) {
-            only = getenv("RECOMP_D3D_NATIVE_ONLY");
-            if (only)
-                port_log("native: RECOMP_D3D_NATIVE_ONLY=%s (diagnosis)\n", only);
-        }
-        if (only && !d.up && !strchr(only, c)) {
-            g_left++;
-            return 0;
-        }
-    }
     why = d3dn_draw(&d, idx, n, tris);
     g_why[why]++;
     if (d.up)                                /* nothing else to draw it from: not drawn */
         return 1;
     return why == D3DN_DRAWN || why == D3DN_EMPTY;
-}
-
-/* DIAGNOSIS (p80, to be removed with RECOMP_D3D_NATIVE_ONLY): a draw the executor draws, compared */
-static void native_diag_draw(uint32_t tag, const NvGlState *st, const NvGlVsState *vs, const uint8_t *slots,
-                             uint32_t k, const uint32_t (*attr)[4], const float (*cval)[4], uint32_t n_idx)
-{
-    static NativeDraw d;
-    static uint32_t idx[131072];
-    uint32_t n;
-    if (!take(tag, &d) || !d.taken || d.up || !vertex_numbers(&d, idx, 131072u, &n) || !n)
-        return;
-    d3dn_diag_compare(&d, idx, n, st, vs, slots, k, attr, cval, n_idx);
 }
 
 /* ...the executor drawing it: its primitive and vertex numbers */
@@ -339,14 +306,10 @@ static void report(void)
 {
     static const char *const why[D3DN_WHY] = { "drawn", "no GPU", "constant writes",
         "program", "SetModelView", "constants lost", "spread", "format", "ring full", "no triangles" };
-    char b[1024];
+    char b[512];
     int i, o;
     o = snprintf(b, sizeof b, "native: %lu draws, %lu clears, %lu swaps, %lu taken too late; at the"
                  " 0x7C tag", g_draws, g_clears, g_flips, g_lost);
-    if (g_left && o < (int)sizeof b)
-        o += snprintf(b + o, sizeof b - (size_t)o, " left to the executor %lu", g_left);
-    if (o < (int)sizeof b)
-        o += d3dn_diag_report(b + o, (int)sizeof b - o);
     for (i = 0; i < D3DN_WHY && o < (int)sizeof b; i++)
         if (g_why[i])
             o += snprintf(b + o, sizeof b - (size_t)o, " %s %lu", why[i], g_why[i]);
@@ -372,8 +335,6 @@ int d3dn_on(void)
         g_nv2a_native_state = native_state;
         g_nv2a_native_layout = native_layout;
         g_nv2a_native_draw = native_draw;
-        if (getenv("RECOMP_D3D_NATIVE_ONLY"))
-            g_nv2a_diag_draw = native_diag_draw;
         g_nv2a_native_vertices = native_vertices;
         g_nv2a_native_clear = native_clear;
         g_nv2a_native_flip = native_flip;

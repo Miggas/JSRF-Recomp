@@ -10,8 +10,6 @@
    Not yet here: the executor's picture adjustments (widescreen, HUD scale, the menus' depth); the
    see-through fix is the renderer's own and applies. A draw this cannot take returns why, and the
    executor draws it as before. Points and lines are not drawn (nor were they by the executor). */
-#include <stddef.h>
-#include <stdio.h>
 #include "d3d_native.h"
 
 #define MAX_IDX 131072u
@@ -275,81 +273,4 @@ int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tr
     nv2a_gl_draw_raw(&b.st, &b.vs, b.slots, b.k, g_tri, b.m);
     *tris = b.m / 3;
     return D3DN_DRAWN;
-}
-
-/* DIAGNOSIS (p80, to be removed): a draw the executor draws, against what this would draw it with */
-#define SF(f) { #f, offsetof(NvGlState, f), sizeof(((NvGlState *)0)->f) }
-static const struct { const char *name; size_t off, size; } g_sf[] = {
-    SF(surf_va), SF(pitch), SF(bpp), SF(width), SF(height), SF(surf_has_alpha), SF(clip_x), SF(clip_y),
-    SF(clip_w), SF(clip_h), SF(zeta_key), SF(zmax), SF(depth_test), SF(depth_func), SF(depth_mask),
-    SF(stencil_test), SF(stencil_wmask), SF(stencil_func), SF(stencil_ref), SF(stencil_mask),
-    SF(stencil_fail), SF(stencil_zfail), SF(stencil_zpass), SF(blend_enable), SF(blend_sfactor),
-    SF(blend_dfactor), SF(blend_equation), SF(blend_color), SF(color_mask), SF(cull_enable),
-    SF(cull_face), SF(front_face), SF(poly_offset), SF(poly_factor), SF(poly_units), SF(zdirect_off),
-    SF(screen_space), SF(alpha_test), SF(alpha_func), SF(alpha_ref), SF(ws_k), SF(ws_c), SF(ws_2d),
-    SF(ws_edge), SF(hud), SF(rc_seen), SF(rc), SF(clip_plane_mode), SF(fog_color), SF(tex), SF(bg_far),
-    SF(ws_stretch), SF(ws_box), SF(sclip_x), SF(sclip_w), SF(ws_cut), SF(sun), SF(sun_z), SF(sun_w),
-};
-#define NSF (sizeof g_sf / sizeof g_sf[0])
-static unsigned long g_sf_n[NSF + 8], g_cmp;
-
-void d3dn_diag_compare(const NativeDraw *d, const uint32_t *idx, uint32_t n, const NvGlState *st,
-                       const NvGlVsState *vs, const uint8_t *slots, uint32_t k, const uint32_t (*attr)[4],
-                       const float (*cval)[4], uint32_t m)
-{
-    static Built b;
-    static int shown[NSF + 8];
-    uint32_t i;
-    int why = build(d, idx, n, &b);
-    if (why != D3DN_DRAWN)
-        return;
-    g_cmp++;
-#define BAD(i, ...) do { g_sf_n[i]++; if (shown[i]++ < 4) port_log(__VA_ARGS__); } while (0)
-    for (i = 0; i < NSF; i++)
-        if (memcmp((const uint8_t *)st + g_sf[i].off, (const uint8_t *)&b.st + g_sf[i].off, g_sf[i].size))
-            BAD(i, "diag: tag %u mode %u field %s differs (executor %08x native %08x)\n", d->tag, d->mode,
-                g_sf[i].name, *(const uint32_t *)((const uint8_t *)st + g_sf[i].off),
-                *(const uint32_t *)((const uint8_t *)&b.st + g_sf[i].off));
-    if (vs->mode != b.vs.mode || vs->nins != b.vs.nins || vs->prog_gen != b.vs.prog_gen)
-        BAD(NSF, "diag: tag %u program: executor mode %d nins %d gen %08x, native %d %d %08x\n", d->tag,
-            vs->mode, vs->nins, vs->prog_gen, b.vs.mode, b.vs.nins, b.vs.prog_gen);
-    if (vs->present != b.vs.present)
-        BAD(NSF + 1, "diag: tag %u present executor %04x native %04x\n", d->tag, vs->present, b.vs.present);
-    if (k != b.k || memcmp(slots, b.slots, k))
-        BAD(NSF + 2, "diag: tag %u inputs: executor %u, native %u\n", d->tag, k, b.k);
-    else
-        for (i = 0; i < k; i++) {
-            uint32_t a = slots[i];
-            if (d->has_off & (1u << a)) {
-                uint32_t f = d->fmt[a];
-                if (attr[a][0] != d->off[a] || attr[a][1] != (f & 15) || attr[a][2] != ((f >> 4) & 15)
-                        || attr[a][3] != ((f >> 8) & 0xFF))
-                    BAD(NSF + 3, "diag: tag %u input %u array: executor %08x %u %u %u, native %08x %u %u %u\n",
-                        d->tag, a, attr[a][0], attr[a][1], attr[a][2], attr[a][3], d->off[a], f & 15,
-                        (f >> 4) & 15, (f >> 8) & 0xFF);
-            } else if (memcmp(cval[a], b.cval[i], 16))
-                BAD(NSF + 4, "diag: tag %u input %u value: executor %g %g %g %g, native %g %g %g %g\n", d->tag,
-                    a, cval[a][0], cval[a][1], cval[a][2], cval[a][3], b.cval[i][0], b.cval[i][1],
-                    b.cval[i][2], b.cval[i][3]);
-        }
-    if (m != b.m)
-        BAD(NSF + 5, "diag: tag %u indices: executor %u, native %u\n", d->tag, m, b.m);
-    if (vs->fog_enable != b.vs.fog_enable || vs->fog_mode != b.vs.fog_mode)
-        BAD(NSF + 6, "diag: tag %u fog differs\n", d->tag);
-#undef BAD
-}
-
-int d3dn_diag_report(char *buf, int size)
-{
-    static const char *const more[7] = { "program", "present", "inputs", "arrays", "values", "indices", "fog" };
-    int o = 0;
-    uint32_t i;
-    if (!g_cmp)
-        return 0;
-    o += snprintf(buf + o, (size_t)(size - o), "; diag: %lu compared", g_cmp);
-    for (i = 0; i < NSF + 7 && o < size; i++)
-        if (g_sf_n[i])
-            o += snprintf(buf + o, (size_t)(size - o), ", %s %lu", i < NSF ? g_sf[i].name : more[i - NSF],
-                          g_sf_n[i]);
-    return o;
 }

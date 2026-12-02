@@ -161,9 +161,6 @@ void (*g_nv2a_native_flip)(uint32_t tag, uint32_t *surf_va, uint32_t *pitch);
  * in place of BEGIN_END and the indices; this gives the primitive and the
  * indices back (at most max) for the draw with that tag, 1 when it has them. */
 int (*g_nv2a_native_vertices)(uint32_t tag, uint32_t *prim, uint32_t *idx, uint32_t max, uint32_t *n);
-/* DIAGNOSIS (port p80, to be removed): what the executor draws a draw with */
-void (*g_nv2a_diag_draw)(uint32_t tag, const NvGlState *st, const NvGlVsState *vs, const uint8_t *slots,
-                         uint32_t k, const uint32_t (*attr)[4], const float (*cval)[4], uint32_t n_idx);
 /* ...or draws it itself, straight to the renderer: 1 when it did (and the triangles it drew) */
 int (*g_nv2a_native_draw)(uint32_t tag, uint32_t *tris);
 /* ...and the draw's vertex layout and program, from Direct3D: the 16 arrays
@@ -4890,19 +4887,6 @@ static void gl_draw_batch(void)
             nv2a_gl_trace_draw((int)s_ftrace_draw + 1);
         sun_adjust(s_vx.kind, &st);   /* v315d */
         drawlog(s_vx.kind, &st);
-        if (g_nv2a_diag_draw) {               /* DIAGNOSIS (port p80, to be removed) */
-            uint32_t at[16][4], q;
-            float cv[16][4];
-            memset(cv, 0, sizeof cv);
-            for (q = 0; q < 16; q++) {
-                at[q][0] = s_gpu.attr[q].offset; at[q][1] = s_gpu.attr[q].type;
-                at[q][2] = s_gpu.attr[q].size; at[q][3] = s_gpu.attr[q].stride;
-                if (!s_gpu.attr[q].size || !s_gpu.attr[q].stride)
-                    fetch_attr(&s_gpu.attr[q], 0, cv[q]);
-            }
-            g_nv2a_diag_draw(g_nv2a_draw_tag, &st, &vs, s_vx.slots, s_vx.k, (const uint32_t (*)[4])at,
-                             (const float (*)[4])cv, m);
-        }
         nv2a_gl_draw_raw(&st, &vs, s_vx.slots, s_vx.k, s_gl_idx, m);
         s_raw_active = 0;
     } else {

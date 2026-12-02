@@ -62,7 +62,6 @@ enum { RS_FOGENABLE = 82, RS_SPECULARENABLE = 93, RS_MULTISAMPLEMODE = 135, RS_M
 #define DEV_VSHADER       0x380     /* m_pVertexShader */
 #define DEV_VSSTART       0x388     /* m_VertexShaderStart */
 #define DEV_VSCONSTS      0xb98     /* m_VertexShaderConstants[192][4] */
-#define DEV_VSSLOTS       0x1798    /* m_VertexShaderProgramSlots[136][4] */
 #define DEV_PTR(d, off)   (*(void **)((uint8_t *)(d) + (off)))
 #define DEV_U32(d, off)   (*(uint32_t *)((uint8_t *)(d) + (off)))
 #define DEV_F32(d, off)   (*(float *)((uint8_t *)(d) + (off)))
@@ -131,10 +130,6 @@ const float (*d3dn_attributes(uint32_t *ever))[4];  /* the 16 attributes' values
 enum { D3DN_DRAWN, D3DN_NO_GPU, D3DN_CXT_WRITE, D3DN_PROGRAM, D3DN_FF_DIRECT,
        D3DN_LOST, D3DN_SPREAD, D3DN_FORMAT, D3DN_RING, D3DN_EMPTY, D3DN_WHY };
 int  d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tris);
-void d3dn_diag_compare(const NativeDraw *d, const uint32_t *idx, uint32_t n, const NvGlState *st,
-                       const NvGlVsState *vs, const uint8_t *slots, uint32_t k, const uint32_t (*attr)[4],
-                       const float (*cval)[4], uint32_t m);   /* DIAGNOSIS (p80) */
-int  d3dn_diag_report(char *buf, int size);
 
 /* d3d_native.c */
 const uint8_t *d3dn_up_data(const NativeDraw *d);  /* an UP draw's vertices; NULL: overwritten */

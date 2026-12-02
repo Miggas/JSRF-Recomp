@@ -290,13 +290,19 @@ Changes inside `port/jet2/` (all marked `// port:`):
   copied at the call into a ring of the port's (an indexed draw's in index order), the 0x7C tag
   in place of BEGIN_END and the inline array. The draw tag is cleared after a native draw, so a
   later draw the executor decodes (the swap's copy, Begin/End) no longer takes its state.
-- (2026-12-02) p76-p79: 99th Street's sign drawn over the walls in front of it since p73. p76
-  guessed the fogged passthrough programs (wrong). Bisected (p77, `RECOMP_D3D_NATIVE_ONLY`) to a
-  vertex program draw, then compared (p78): state, constants, inputs all equal. The cause: the
-  executor draws any program starting as D3D's unfogged passthrough does flat, with the title's
-  depth (`nv2a_vsh_is_passthrough` compares the first five instructions), and the game's sign
-  program does; the native path drew it as 3D. p79: the same test on the program itself
-  (`nv2a_vsh_program_is_passthrough`, pure), for programs and the passthrough alike.
+- (2026-12-02) p76-p81: 99th Street's sign drawn over the walls in front of it since p73 (as if
+  at a fixed distance from the player). p76 and p79 guessed (fogged passthrough programs; programs starting
+  as the passthrough does). Bisected (p77) to a vertex program draw, then every field the executor
+  draws it with compared with the native path's (p78, p80): it was drawn flat (screen space) by the
+  executor and as 3D natively, 7,821 draws a minute. The cause: the GPU's program memory. A program
+  selected again at slot 0 after a passthrough draw, without being loaded again, runs the
+  passthrough program CommonSetPassthroughProgram left there; the device's copy of the program
+  slots never sees that load. p81: the native path keeps the GPU's program memory itself
+  (`port_native_program`: LoadVertexShader, the passthrough load, RestoreVertexShaders); a program
+  starting as the passthrough does draws flat (`nv2a_vsh_program_is_passthrough`, the executor's
+  test on any program image). The diagnostics are gone again; `d3d_draw.c` keeps the split into
+  building a draw and sending it. Not a bug: the shadows missing at screen edges were a fence's
+  texture filtering (no anisotropic filtering).
 
 ## Next
 
