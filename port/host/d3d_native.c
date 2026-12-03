@@ -160,8 +160,6 @@ static int native_state(uint32_t tag, NvGlState *st, NvGlVsState *vs)
             continue;
         memcpy((uint8_t *)st + f->off, (const uint8_t *)&d.st + f->off, f->words * 4u);
     }
-    if (d3dn_constants_apply(d.cpos))        /* the depth bands measure w as the native path does */
-        st->w_unit = d.flat ? 0.0f : d3dn_w_unit(&d);
     for (i = 0; i < 4; i++) {
         NvGlTexture t = d.st.tex[i];
         if (t.valid && st->tex[i].valid) {   /* what the renderer does not read: the executor's */
@@ -379,7 +377,6 @@ uint32_t __cdecl port_native_draw(void *dev, uint32_t kind, uint32_t prim, uint3
     d->tag = 0;                              /* not a match while it is being filled */
     d->kind = kind;
     d->up = 0;
-    d->flat = 0;
     d->ok = d3dn_state(dev, &d->st);
     d->has_ps = DEV_PTR(dev, DEV_PIXELSHADER) != NULL;
     d3dn_vertex(dev, d);

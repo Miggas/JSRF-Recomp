@@ -65,14 +65,13 @@ static uint32_t triangles(uint32_t prim, const uint32_t *idx, uint32_t n, uint32
     return m;
 }
 
-/* GL's depth for 3D, the title's own for flat layers: a program starting as the unfogged
-   passthrough does (d->flat), and a
+/* GL's depth for 3D, the title's own for flat layers: the passthrough program's, and a
    fixed-function composite with no perspective (w row 0 0 0 c) (the executor's zdirect_wanted) */
 static int title_depth(const NativeDraw *d)
 {
     const float *m = d->ff.composite;
-    if (d->mode != NV_GL_VS_FF)
-        return d->flat;
+    if (d->mode == 3)
+        return 1;
     return d->mode == NV_GL_VS_FF && m[12] == 0.0f && m[13] == 0.0f && m[14] == 0.0f && m[15] != 0.0f;
 }
 
@@ -117,60 +116,19 @@ static void vs_ff(const PortFF *ff, NvGlVsState *vs)
     }
 }
 
-/* The draw's w at its projection's near plane (NvGlState.w_unit): the renderer's depth bands
-   compare w / w_unit, the eye distance in near-plane units, the same measure for every projection.
-   JSRF's projections keep x and y and scale z and w with the field of view (w per eye unit 0.62 in
-   play, 0.77 in other scenes, 0.0077 with a near plane at 653 in the menus), so w alone orders
-   draws made with different projections wrongly, where the title's z, which does not depend on the
-   scale, orders them right (99th Street's sign drawn over the wall in front of it).
-   From the projection's z and w rows alone, in whatever space they take the vertex (eye space, or
-   the whole transform): z = r w + b e4 with r the ratio of their xyz parts, and w at the near plane
-   (where z is 0) is -b / r. For a program, the constants its oPos.z and .w come from by dp4s; for
-   fixed function, the composite's rows (its z scaled by the viewport, which the ratio takes out).
-   Worked in double: the fourth terms are large and nearly cancel. 0 where there is no such pair. */
-float d3dn_w_unit(const NativeDraw *d)
+int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tris)
 {
-    const float *z, *w;
-    double ww, zw, r, b, k;
-    if (d->mode == NV_GL_VS_FF) {
-        z = &d->ff.composite[8];
-        w = &d->ff.composite[12];
-    } else if (d->rows[2] >= 0 && d->rows[3] >= 0 && d->rows[2] < 192 && d->rows[3] < 192) {
-        const float *c = d3dn_constants(NULL);
-        z = c + d->rows[2] * 4;
-        w = c + d->rows[3] * 4;
-    } else
-        return 0.0f;
-    ww = (double)w[0] * w[0] + (double)w[1] * w[1] + (double)w[2] * w[2];
-    zw = (double)z[0] * w[0] + (double)z[1] * w[1] + (double)z[2] * w[2];
-    if (ww <= 0.0 || zw <= 0.0)
-        return 0.0f;
-    r = zw / ww;
-    b = (double)z[3] - r * (double)w[3];
-    k = -b / r;
-    return k > 1.0e-6 ? (float)k : 0.0f;
-}
-
-/* Everything a draw needs from the renderer's side, before anything is sent */
-typedef struct {
-    NvGlState st;
-    NvGlVsState vs;
-    uint8_t slots[16];
-    uint32_t k, m, ns, len[16], str[16];
-    const uint8_t *src[16];
-    NvGlNatAttr at[16];
-    float cval[16][4];
-} Built;
-
-static int build(const NativeDraw *d, const uint32_t *idx, uint32_t n, Built *b)
-{
+    static NvGlState st;
+    static NvGlVsState vs;
     const uint32_t (*prog)[4] = NULL;
     const float (*aval)[4];
     const uint8_t *gm = (const uint8_t *)xbox_GetMemoryOffset(), *base = gm;
-    uint32_t need, present = 0, aever, a, i, k = 0, lo = 0xFFFFFFFFu, hi = 0, span, ns = 0, nk = 0;
-    uint32_t ord[16], boff[16], ext[16];
-    uint8_t *slots = b->slots;
-    NvGlNatAttr *at = b->at;
+    uint32_t need, present = 0, aever, a, i, k = 0, lo = 0xFFFFFFFFu, hi = 0, span, m, ns = 0, nk = 0;
+    uint8_t slots[16];
+    uint32_t ord[16], boff[16], ext[16], len[16], str[16];
+    const uint8_t *src[16];
+    NvGlNatAttr at[16];
+    float cval[16][4];
 
     if (!d->ok || d->layout != 2 || !nv2a_gl_active() || !nv2a_gl_gpu_vs_ok())
         return D3DN_NO_GPU;
@@ -178,9 +136,11 @@ static int build(const NativeDraw *d, const uint32_t *idx, uint32_t n, Built *b)
         if (idx[i] < lo) lo = idx[i];
         if (idx[i] > hi) hi = idx[i];
     }
-    b->m = triangles(d->prim, idx, n, lo);
-    if (b->m < 3)                            /* points, lines, too few vertices: no triangle */
+    m = triangles(d->prim, idx, n, lo);
+    if (m < 3) {                             /* points, lines, too few vertices: no triangle */
+        *tris = 0;
         return D3DN_EMPTY;
+    }
     if (d->mode == NV_GL_VS_PROGRAM || d->mode == 3) {
         if (d->cxt_write)
             return D3DN_CXT_WRITE;           /* runs on the CPU */
@@ -209,7 +169,6 @@ static int build(const NativeDraw *d, const uint32_t *idx, uint32_t n, Built *b)
             slots[k++] = (uint8_t)a;
     if (!k)
         slots[k++] = 0;
-    b->k = k;
     span = hi - lo + 1;
     if (span > 2 * n + 64)
         return D3DN_SPREAD;                  /* the CPU sorts out the vertices used */
@@ -222,7 +181,7 @@ static int build(const NativeDraw *d, const uint32_t *idx, uint32_t n, Built *b)
         if (!(d->has_off & (1u << slots[i]))) {
             if (!((aever >> slots[i]) & 1))
                 return D3DN_FORMAT;          /* slot 0 with nothing: the executor's case */
-            memcpy(b->cval[i], aval[slots[i]], sizeof b->cval[i]);
+            memcpy(cval[i], aval[slots[i]], sizeof cval[i]);
             at[i].type = NV_GL_NAT_CONST;
             at[i].size = 4;
             at[i].stream = 0;
@@ -242,70 +201,58 @@ static int build(const NativeDraw *d, const uint32_t *idx, uint32_t n, Built *b)
         return D3DN_FORMAT;
     for (i = 0; i < nk; i++) {
         uint32_t q = ord[i], f = d->fmt[slots[q]], off = d->off[slots[q]];
-        uint32_t type = f & 15, size = (f >> 4) & 15, stride = (f >> 8) & 0xFF, e = elem_bytes(type, size);
+        uint32_t type = f & 15, size = (f >> 4) & 15, stride = (f >> 8) & 0xFF, b = elem_bytes(type, size);
         at[q].type = (uint8_t)type;
         at[q].size = (uint8_t)size;
-        if (ns && b->str[ns - 1] == stride && off - boff[ns - 1] < stride) {
+        if (ns && str[ns - 1] == stride && off - boff[ns - 1] < stride) {
             at[q].stream = (uint8_t)(ns - 1);
             at[q].rel = off - boff[ns - 1];
-            if (at[q].rel + e > ext[ns - 1])
-                ext[ns - 1] = at[q].rel + e;
+            if (at[q].rel + b > ext[ns - 1])
+                ext[ns - 1] = at[q].rel + b;
         } else {
             at[q].stream = (uint8_t)ns;
             at[q].rel = 0;
             boff[ns] = off;
-            b->str[ns] = stride;
-            ext[ns] = e;
+            str[ns] = stride;
+            ext[ns] = b;
             ns++;
         }
     }
-    b->ns = ns;
     if (d->up && !(base = d3dn_up_data(d)))
         return D3DN_LOST;
     for (i = 0; i < ns; i++) {
-        if (!b->str[i])
+        if (!str[i])
             return D3DN_FORMAT;
-        b->src[i] = base + boff[i] + (size_t)lo * b->str[i];
-        b->len[i] = (span - 1) * b->str[i] + ext[i];
+        src[i] = base + boff[i] + (size_t)lo * str[i];
+        len[i] = (span - 1) * str[i] + ext[i];
     }
-
-    /* the state */
-    b->st = d->st;
-    b->st.surf_host = (uint8_t *)gm + b->st.surf_va;
-    b->st.zdirect_off = !title_depth(d);
-    b->st.screen_space = d->mode != NV_GL_VS_FF && d->flat;   /* positions already on the screen */
-    b->st.w_unit = d->flat ? 0.0f : d3dn_w_unit(d);
-    memset(&b->vs, 0, sizeof b->vs);
-    b->vs.mode = d->mode == 3 ? NV_GL_VS_PROGRAM : d->mode;
-    b->vs.present = present;
-    b->vs.consts = d3dn_constants(&b->vs.const_gen);
-    b->vs.const_changed = d3dn_constants_changed;
-    b->vs.fog_enable = d->fog_enable;
-    b->vs.fog_mode = d->fog_mode;
-    b->vs.fog_param[0] = d->fog_param[0];
-    b->vs.fog_param[1] = d->fog_param[1];
-    if (d->mode != NV_GL_VS_FF) {
-        b->vs.prog = d3dn_program(d, &b->vs.prog_gen);
-        b->vs.nins = (int)d->nins;
-    } else
-        vs_ff(&d->ff, &b->vs);
-    return D3DN_DRAWN;
-}
-
-int d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tris)
-{
-    static Built b;
-    int why = build(d, idx, n, &b);
-    *tris = 0;
-    if (why != D3DN_DRAWN)
-        return why;
-    if (!nv2a_gl_map_native(b.k, b.at, (const float (*)[4])b.cval, b.ns, b.src, b.len, b.str))
+    if (!nv2a_gl_map_native(k, at, (const float (*)[4])cval, ns, src, len, str))
         return D3DN_RING;
     if (d->up && !d3dn_up_data(d)) {         /* overwritten while it was copied */
         nv2a_gl_unmap_raw();
         return D3DN_LOST;
     }
-    nv2a_gl_draw_raw(&b.st, &b.vs, b.slots, b.k, g_tri, b.m);
-    *tris = b.m / 3;
+
+    /* the state */
+    st = d->st;
+    st.surf_host = (uint8_t *)gm + st.surf_va;
+    st.zdirect_off = !title_depth(d);
+    st.screen_space = d->mode == 3;          /* positions already on the screen: drawn flat */
+    memset(&vs, 0, sizeof vs);
+    vs.mode = d->mode == 3 ? NV_GL_VS_PROGRAM : d->mode;
+    vs.present = present;
+    vs.consts = d3dn_constants(&vs.const_gen);
+    vs.const_changed = d3dn_constants_changed;
+    vs.fog_enable = d->fog_enable;
+    vs.fog_mode = d->fog_mode;
+    vs.fog_param[0] = d->fog_param[0];
+    vs.fog_param[1] = d->fog_param[1];
+    if (d->mode != NV_GL_VS_FF) {
+        vs.prog = d3dn_program(d, &vs.prog_gen);
+        vs.nins = (int)d->nins;
+    } else
+        vs_ff(&d->ff, &vs);
+    nv2a_gl_draw_raw(&st, &vs, slots, k, g_tri, m);
+    *tris = m / 3;
     return D3DN_DRAWN;
 }

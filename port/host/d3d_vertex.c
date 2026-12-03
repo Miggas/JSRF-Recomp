@@ -31,22 +31,12 @@ static uint32_t hash_words(const uint32_t *w, size_t n)
     return h;
 }
 
-/* The program at slot `start` of a program image, packed, into the cache; its entry. Also what the
-   renderer needs to know of it: whether it starts as the unfogged passthrough program does (drawn
-   flat with the title's depth, d->flat) and which constants its oPos comes from (its projection,
-   d->rows) */
+/* The program at slot `start` of a program image, packed, into the cache; its entry */
 static uint16_t program_entry(const uint32_t (*slots)[4], uint32_t start, NativeDraw *d)
 {
     static uint32_t pk[NV2A_VSH_SLOTS][4];
     uint32_t i;
     int n = nv2a_vsh_pack_program(slots, start, pk);
-    d->flat = (uint8_t)nv2a_vsh_program_is_passthrough(slots, start);
-    {
-        int r[4], c;
-        nv2a_vsh_program_pos_rows(slots, start, r);
-        for (c = 0; c < 4; c++)
-            d->rows[c] = (int16_t)r[c];
-    }
     d->nins = (uint32_t)(n > 0 ? n : 0);
     d->prog_hash = hash_words(&pk[0][0], d->nins * 4);
     d->need = nv2a_vsh_program_inputs(slots, start);
@@ -65,27 +55,26 @@ static uint16_t program_entry(const uint32_t (*slots)[4], uint32_t start, Native
     return (uint16_t)i;
 }
 
-/* The GPU's program memory as the library loads it: LoadVertexShader (ShadowVertexShaderState), the
-   passthrough program CommonSetPassthroughProgram loads at slot 0 for the fog in use, and
-   RestoreVertexShaders. Every draw takes its program from here, the passthrough's included (the
-   device's own copy, m_VertexShaderProgramSlots, does not hold it). */
-static uint32_t g_slots[NV2A_VSH_SLOTS][4];
+/* The passthrough program (XYZRHW vertices: positions already on the screen), as
+   CommonSetPassthroughProgram loads it for the fog in use; it may be chosen while the library
+   flushes its state, so a draw takes it after (d3dn_passthrough, from port_native_draw_vertices) */
+static uint32_t g_pass[NV2A_VSH_SLOTS][4];
+static uint32_t g_pass_n;
 
-void __cdecl port_native_program(uint32_t first, const void *data, uint32_t n)
+void __cdecl port_native_passthrough(const uint32_t *slots, uint32_t count)
 {
-    if (first >= NV2A_VSH_SLOTS * 4)
-        return;
-    if (first + n > NV2A_VSH_SLOTS * 4)
-        n = NV2A_VSH_SLOTS * 4 - first;
-    memcpy(&g_slots[0][0] + first, data, n * 4);
+    if (count > NV2A_VSH_SLOTS)
+        count = NV2A_VSH_SLOTS;
+    memcpy(g_pass, slots, count * 16);
+    if (count < NV2A_VSH_SLOTS)
+        memset(g_pass[count], 0, 16);        /* no instruction past the last: the end */
+    g_pass_n = count;
 }
 
-/* The passthrough program may be loaded while the library flushes its state, so a passthrough
-   draw takes its program after (from port_native_draw_vertices) */
 void d3dn_passthrough(NativeDraw *d)
 {
-    if (d->mode == 3)
-        d->prog = program_entry((const uint32_t (*)[4])g_slots, 0, d);
+    if (d->mode == 3 && g_pass_n)
+        d->prog = program_entry((const uint32_t (*)[4])g_pass, 0, d);
 }
 
 /* The draw's program as the renderer takes it, and its generation; NULL when the entry has been
@@ -123,11 +112,11 @@ void d3dn_vertex(void *dev, NativeDraw *d)
 
     d->mode = (flags & VSHF_PROGRAM) ? NV_GL_VS_PROGRAM : (flags & VSHF_PASSTHROUGH) ? 3 : NV_GL_VS_FF;
     d->prog = 0xFFFF;
-    d->rows[0] = d->rows[1] = d->rows[2] = d->rows[3] = -1;
     d->nins = d->need = 0;
     d->cxt_write = (flags & VSHF_WRITE) != 0;
     if (d->mode == NV_GL_VS_PROGRAM)
-        d->prog = program_entry((const uint32_t (*)[4])g_slots, DEV_U32(dev, DEV_VSSTART), d);
+        d->prog = program_entry((const uint32_t (*)[4])((uint8_t *)dev + DEV_VSSLOTS),
+                                DEV_U32(dev, DEV_VSSTART), d);
     else if (d->mode == NV_GL_VS_FF)
         port_d3d_ff(&d->ff);
 

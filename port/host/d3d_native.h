@@ -62,6 +62,7 @@ enum { RS_FOGENABLE = 82, RS_SPECULARENABLE = 93, RS_MULTISAMPLEMODE = 135, RS_M
 #define DEV_VSHADER       0x380     /* m_pVertexShader */
 #define DEV_VSSTART       0x388     /* m_VertexShaderStart */
 #define DEV_VSCONSTS      0xb98     /* m_VertexShaderConstants[192][4] */
+#define DEV_VSSLOTS       0x1798    /* m_VertexShaderProgramSlots[136][4] */
 #define DEV_PTR(d, off)   (*(void **)((uint8_t *)(d) + (off)))
 #define DEV_U32(d, off)   (*(uint32_t *)((uint8_t *)(d) + (off)))
 #define DEV_F32(d, off)   (*(float *)((uint8_t *)(d) + (off)))
@@ -103,8 +104,6 @@ typedef struct {
     uint8_t  taken;                  /* the native path holds its vertices */
     uint8_t  cxt_write;              /* the program may write constants (VERTEXSHADER_WRITE) */
     uint8_t  up;                     /* an UP draw: its vertices copied here, off[] within one */
-    uint8_t  flat;                   /* the program starts as the unfogged passthrough: screen-space */
-    int16_t  rows[4];                /* the constants oPos x, y, z, w come from by a dp4 (projection), -1 */
     uint32_t up_pos;                 /* ...where in the copy ring (d3dn_up_data) */
 } NativeDraw;
 
@@ -131,7 +130,6 @@ const float (*d3dn_attributes(uint32_t *ever))[4];  /* the 16 attributes' values
 enum { D3DN_DRAWN, D3DN_NO_GPU, D3DN_CXT_WRITE, D3DN_PROGRAM, D3DN_FF_DIRECT,
        D3DN_LOST, D3DN_SPREAD, D3DN_FORMAT, D3DN_RING, D3DN_EMPTY, D3DN_WHY };
 int  d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tris);
-float d3dn_w_unit(const NativeDraw *d);            /* the executor's thread, its constants applied */
 
 /* d3d_native.c */
 const uint8_t *d3dn_up_data(const NativeDraw *d);  /* an UP draw's vertices; NULL: overwritten */

@@ -76,10 +76,6 @@ int nv2a_vsh_gpu_program(uint32_t out[NV2A_VSH_SLOTS][4], uint32_t *gen);
  * prog[NV2A_VSH_SLOTS][4], to its FINAL instruction; returns the count (0:
  * none marked final). Pure: the executor's own program is not touched. */
 uint32_t nv2a_vsh_program_inputs(const uint32_t (*prog)[4], uint32_t start);
-/* ...whether it starts as D3D's pass-through program does (positions already on the screen): pure */
-int nv2a_vsh_program_is_passthrough(const uint32_t (*prog)[4], uint32_t start);
-/* ...the constants its oPos x, y, z, w come from by a dp4 (the projection's rows), or -1: pure */
-void nv2a_vsh_program_pos_rows(const uint32_t (*prog)[4], uint32_t start, int rows[4]);
 int nv2a_vsh_pack_program(const uint32_t (*prog)[4], uint32_t start,
                           uint32_t out[NV2A_VSH_SLOTS][4]);
 uint32_t nv2a_vsh_input_mask(void);

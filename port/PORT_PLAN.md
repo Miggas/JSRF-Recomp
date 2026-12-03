@@ -290,34 +290,18 @@ Changes inside `port/jet2/` (all marked `// port:`):
   copied at the call into a ring of the port's (an indexed draw's in index order), the 0x7C tag
   in place of BEGIN_END and the inline array. The draw tag is cleared after a native draw, so a
   later draw the executor decodes (the swap's copy, Begin/End) no longer takes its state.
-- (2026-12-02/03) p76-p85: 99th Street's sign drawn over the walls in front of it since p73, as if
-  at a fixed distance, right again up close. p76, p79 and p81 were wrong guesses. Bisected (p77,
-  `RECOMP_D3D_NATIVE_ONLY`) to vertex program draws, compared field by field (p78, p80, p82) and the
-  programs dumped (p83): the executor drew these ordinary 3D programs flat only by accident (its
-  `nv2a_vsh_is_passthrough` answer is cached by decode generation and asked before the new
-  program's decode, so the draw after a passthrough draw inherits it). The real cause is the
-  renderer's depth: beyond w 128 it compares 1/w, and JSRF's projections scale w with the field of
-  view (w = s * eye z: the sign's s 0.62, other draws 0.77, the menus 0.0077), so w orders draws
-  made with different projections wrongly, where the title's z (independent of s) orders them
-  right. `RECOMP_GL_WDEPTH=0` (the title's z everywhere) fixed the sign and brought back the
-  distant flicker 1/w was added for. p85: `NvGlState.w_scale`, the draw's w per unit of eye
-  distance, and the far band compares w / w_scale: a program's from its w row (the constant its
-  oPos.w comes from by a dp4, `nv2a_vsh_program_w_row`), fixed function's from the composite's w
-  row against the model-view's z row; the executor's draws get it at the substitution. 0 (the
-  recomp) keeps w as it was. p85 kept the distant flicker away but did not fix the sign and broke
-  other things (the near band was decided on the scaled w too: the menus, w per eye unit 0.0077,
-  left it); p86 is p84's picture again, and logs each projection the game draws with (the
-  constants a program's oPos z and w come from, fixed function's composite rows) to design the fix
-  from what they are. Jet2PC (Direct3D 11, the title's z) draws the sign right but flickers far
-  away, so the bands stay. p86's log: fixed function in play has w 0.62 per eye unit and its near
-  plane at 1, the menus' programs 0.0077 and 653. p87: `NvGlState.w_unit`, the draw's w at its own
-  near plane, from its projection's z and w rows alone (z = r w + b e4, w_unit = -b / r, in double;
-  a program's from the constants its oPos.z and .w come from by dp4s, `nv2a_vsh_program_pos_rows`;
-  fixed function's from the composite), and both the band test and the far band use w / w_unit,
-  the eye distance in near-plane units: the same for every projection, the menus near 1 (in the
-  near band, as before). 0 (the recomp) keeps w. p82 broke fixed function for two builds (a diagnosis line without
-  braces took an else; white menus), fixed in p84. Not a bug: the shadows missing at screen edges
-  were a fence's texture filtering (no anisotropic filtering).
+- (2026-12-03) p76-p87 reverted: p88 is p75's code again. They chased 99th Street's sign, drawn
+  over the walls in front of it from far away since p73 (right with RECOMP_D3D_NATIVE=0 and with
+  RECOMP_GL_WDEPTH=0, which brings back the distant flicker; Jet2PC draws it right and flickers).
+  What was learnt, for when it is taken up again (the commits stay in the history):
+  - the sign is a vertex program draw; the executor draws it flat (title's z, screen space) only
+    by accident: its `nv2a_vsh_is_passthrough` answer is cached by decode generation and asked
+    before the new program's decode, so the draw after a passthrough draw inherits it;
+  - the renderer's depth bands (title's z out to w 128, 1/w beyond) assume w means the same
+    distance for every draw; JSRF's projections scale z and w with the field of view (w per eye
+    unit 0.62 in play, 0.77 elsewhere, 0.0077 with a near plane at 653 in the menus);
+  - p85 (w divided by that scale) kept the flicker away, did not fix the sign and broke other
+    things; p87 (w in near-plane units) was not tested.
 
 ## Next
 

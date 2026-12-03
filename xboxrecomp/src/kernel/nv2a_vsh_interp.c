@@ -222,11 +222,11 @@ void nv2a_vsh_trace_dump(void)
 }
 
 /* v97: is the running program D3D's own pass-through for pre-transformed
- * (XYZRHW) vertices (or one starting as it does: the game's own)? The XDK loads it for D3DFVF_XYZRHW draws: oPos = v0 *
+ * (XYZRHW) vertices? The XDK loads it for D3DFVF_XYZRHW draws: oPos = v0 *
  * c[0] + c[1] with w = 1/rhw, colours and texture coordinates copied. Its
  * output is already in screen space; the hardware draws it flat. Matched on
  * its first five instructions, which are the whole computation. */
-int nv2a_vsh_program_is_passthrough(const uint32_t (*prog)[4], uint32_t start)
+int nv2a_vsh_is_passthrough(void)
 {
     static const uint32_t ref[5][4] = {
         {0x00000000, 0x0020001B, 0x0836106C, 0x2F100FF8},
@@ -234,17 +234,13 @@ int nv2a_vsh_program_is_passthrough(const uint32_t (*prog)[4], uint32_t start)
         {0x00000000, 0x002008FF, 0x0836106C, 0x2070F828},
         {0x00000000, 0x0240081B, 0x1436186C, 0x2F20F824},
         {0x00000000, 0x0060201B, 0x2436106C, 0x3070F800}};
-    return start + 5 <= NV2A_VSH_SLOTS && !memcmp(prog[start], ref, sizeof ref);
-}
-
-int nv2a_vsh_is_passthrough(void)
-{
     static uint32_t gen = 0;
     static int res;
     if (gen == s_prog_gen && gen)
         return res;
     gen = s_prog_gen;
-    res = nv2a_vsh_program_is_passthrough((const uint32_t (*)[4])s_program, s_start_slot);
+    res = s_start_slot + 5 <= NV2A_VSH_SLOTS
+          && !memcmp(s_program[s_start_slot], ref, sizeof ref);
     return res;
 }
 
@@ -662,22 +658,4 @@ int nv2a_vsh_run(const float in[NV2A_VSH_INPUTS][4], Nv2aVshOutput *out)
     memcpy(out->tex[2], outregs[11], sizeof out->tex[2]);
     memcpy(out->tex[3], outregs[12], sizeof out->tex[3]);
     return 1;
-}
-
-/* The constants the program takes oPos.x, y, z and w from (each by a dp4 against c[k] writing that
- * component of oPos, the projection's rows), or -1 each. Pure. */
-void nv2a_vsh_program_pos_rows(const uint32_t (*prog)[4], uint32_t start, int rows[4])
-{
-    static VshIns dec[NV2A_VSH_SLOTS];
-    int n = decode_from(prog, start, dec), i, c;
-    rows[0] = rows[1] = rows[2] = rows[3] = -1;
-    for (i = 0; i < n; i++) {
-        const VshIns *d = &dec[i];
-        if (!d->out_reg || d->oaddr != 0)
-            continue;
-        for (c = 0; c < 4; c++)
-            if (d->omask & (8 >> c))
-                rows[c] = (!d->out_ilu && d->mac == 7 && d->src[1].mux == 3 && !d->src[1].rel)
-                          ? d->src[1].reg : -1;
-    }
 }
