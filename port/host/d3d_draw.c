@@ -117,36 +117,38 @@ static void vs_ff(const PortFF *ff, NvGlVsState *vs)
     }
 }
 
-/* DIAGNOSIS (p86, to be removed): the projections the game draws with, each once -- for a program
-   the constants its oPos z and w come from, for fixed function the composite's z and w rows and the
-   model-view's z row -- to see how the title's z and w relate across them */
-void d3dn_projection_survey(const NativeDraw *d)
+/* The draw's w at its projection's near plane (NvGlState.w_unit): the renderer's depth bands
+   compare w / w_unit, the eye distance in near-plane units, the same measure for every projection.
+   JSRF's projections keep x and y and scale z and w with the field of view (w per eye unit 0.62 in
+   play, 0.77 in other scenes, 0.0077 with a near plane at 653 in the menus), so w alone orders
+   draws made with different projections wrongly, where the title's z, which does not depend on the
+   scale, orders them right (99th Street's sign drawn over the wall in front of it).
+   From the projection's z and w rows alone, in whatever space they take the vertex (eye space, or
+   the whole transform): z = r w + b e4 with r the ratio of their xyz parts, and w at the near plane
+   (where z is 0) is -b / r. For a program, the constants its oPos.z and .w come from by dp4s; for
+   fixed function, the composite's rows (its z scaled by the viewport, which the ratio takes out).
+   Worked in double: the fourth terms are large and nearly cancel. 0 where there is no such pair. */
+float d3dn_w_unit(const NativeDraw *d)
 {
-    static float seen[64][8];
-    static int nseen;
-    float k[8] = { 0 };
-    const float *c = d3dn_constants(NULL);
-    int i;
-    if (nseen >= 64 || d->flat)
-        return;
+    const float *z, *w;
+    double ww, zw, r, b, k;
     if (d->mode == NV_GL_VS_FF) {
-        memcpy(k, &d->ff.composite[8], 8 * sizeof(float));
+        z = &d->ff.composite[8];
+        w = &d->ff.composite[12];
     } else if (d->rows[2] >= 0 && d->rows[3] >= 0 && d->rows[2] < 192 && d->rows[3] < 192) {
-        memcpy(k, c + d->rows[2] * 4, 16);
-        memcpy(k + 4, c + d->rows[3] * 4, 16);
+        const float *c = d3dn_constants(NULL);
+        z = c + d->rows[2] * 4;
+        w = c + d->rows[3] * 4;
     } else
-        return;
-    for (i = 0; i < nseen; i++)
-        if (!memcmp(seen[i], k, sizeof k))
-            return;
-    memcpy(seen[nseen++], k, sizeof k);
-    if (d->mode == NV_GL_VS_FF)
-        port_log("projection: tag %u fixed function, composite z %g %g %g %g, w %g %g %g %g;"
-                 " model-view z %g %g %g %g; zmax %g\n", d->tag, k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7],
-                 d->ff.mv[0][8], d->ff.mv[0][9], d->ff.mv[0][10], d->ff.mv[0][11], d->st.zmax);
-    else
-        port_log("projection: tag %u program, z c%d %g %g %g %g, w c%d %g %g %g %g; zmax %g\n", d->tag,
-                 d->rows[2], k[0], k[1], k[2], k[3], d->rows[3], k[4], k[5], k[6], k[7], d->st.zmax);
+        return 0.0f;
+    ww = (double)w[0] * w[0] + (double)w[1] * w[1] + (double)w[2] * w[2];
+    zw = (double)z[0] * w[0] + (double)z[1] * w[1] + (double)z[2] * w[2];
+    if (ww <= 0.0 || zw <= 0.0)
+        return 0.0f;
+    r = zw / ww;
+    b = (double)z[3] - r * (double)w[3];
+    k = -b / r;
+    return k > 1.0e-6 ? (float)k : 0.0f;
 }
 
 /* Everything a draw needs from the renderer's side, before anything is sent */
@@ -272,7 +274,7 @@ static int build(const NativeDraw *d, const uint32_t *idx, uint32_t n, Built *b)
     b->st.surf_host = (uint8_t *)gm + b->st.surf_va;
     b->st.zdirect_off = !title_depth(d);
     b->st.screen_space = d->mode != NV_GL_VS_FF && d->flat;   /* positions already on the screen */
-    d3dn_projection_survey(d);
+    b->st.w_unit = d->flat ? 0.0f : d3dn_w_unit(d);
     memset(&b->vs, 0, sizeof b->vs);
     b->vs.mode = d->mode == 3 ? NV_GL_VS_PROGRAM : d->mode;
     b->vs.present = present;

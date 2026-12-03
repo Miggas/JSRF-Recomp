@@ -33,14 +33,15 @@ static uint32_t hash_words(const uint32_t *w, size_t n)
 
 /* The program at slot `start` of a program image, packed, into the cache; its entry. Also what the
    renderer needs to know of it: whether it starts as the unfogged passthrough program does (drawn
-   flat with the title's depth, d->flat) */
+   flat with the title's depth, d->flat) and which constants its oPos comes from (its projection,
+   d->rows) */
 static uint16_t program_entry(const uint32_t (*slots)[4], uint32_t start, NativeDraw *d)
 {
     static uint32_t pk[NV2A_VSH_SLOTS][4];
     uint32_t i;
     int n = nv2a_vsh_pack_program(slots, start, pk);
     d->flat = (uint8_t)nv2a_vsh_program_is_passthrough(slots, start);
-    {   /* DIAGNOSIS (p86) */
+    {
         int r[4], c;
         nv2a_vsh_program_pos_rows(slots, start, r);
         for (c = 0; c < 4; c++)

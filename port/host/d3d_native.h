@@ -104,7 +104,7 @@ typedef struct {
     uint8_t  cxt_write;              /* the program may write constants (VERTEXSHADER_WRITE) */
     uint8_t  up;                     /* an UP draw: its vertices copied here, off[] within one */
     uint8_t  flat;                   /* the program starts as the unfogged passthrough: screen-space */
-    int16_t  rows[4];                /* DIAGNOSIS (p86): the constants oPos x, y, z, w come from, -1 */
+    int16_t  rows[4];                /* the constants oPos x, y, z, w come from by a dp4 (projection), -1 */
     uint32_t up_pos;                 /* ...where in the copy ring (d3dn_up_data) */
 } NativeDraw;
 
@@ -131,7 +131,7 @@ const float (*d3dn_attributes(uint32_t *ever))[4];  /* the 16 attributes' values
 enum { D3DN_DRAWN, D3DN_NO_GPU, D3DN_CXT_WRITE, D3DN_PROGRAM, D3DN_FF_DIRECT,
        D3DN_LOST, D3DN_SPREAD, D3DN_FORMAT, D3DN_RING, D3DN_EMPTY, D3DN_WHY };
 int  d3dn_draw(const NativeDraw *d, const uint32_t *idx, uint32_t n, uint32_t *tris);
-void d3dn_projection_survey(const NativeDraw *d);  /* DIAGNOSIS (p86): logs each projection once */
+float d3dn_w_unit(const NativeDraw *d);            /* the executor's thread, its constants applied */
 
 /* d3d_native.c */
 const uint8_t *d3dn_up_data(const NativeDraw *d);  /* an UP draw's vertices; NULL: overwritten */

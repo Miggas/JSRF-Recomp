@@ -308,7 +308,14 @@ Changes inside `port/jet2/` (all marked `// port:`):
   other things (the near band was decided on the scaled w too: the menus, w per eye unit 0.0077,
   left it); p86 is p84's picture again, and logs each projection the game draws with (the
   constants a program's oPos z and w come from, fixed function's composite rows) to design the fix
-  from what they are. p82 broke fixed function for two builds (a diagnosis line without
+  from what they are. Jet2PC (Direct3D 11, the title's z) draws the sign right but flickers far
+  away, so the bands stay. p86's log: fixed function in play has w 0.62 per eye unit and its near
+  plane at 1, the menus' programs 0.0077 and 653. p87: `NvGlState.w_unit`, the draw's w at its own
+  near plane, from its projection's z and w rows alone (z = r w + b e4, w_unit = -b / r, in double;
+  a program's from the constants its oPos.z and .w come from by dp4s, `nv2a_vsh_program_pos_rows`;
+  fixed function's from the composite), and both the band test and the far band use w / w_unit,
+  the eye distance in near-plane units: the same for every projection, the menus near 1 (in the
+  near band, as before). 0 (the recomp) keeps w. p82 broke fixed function for two builds (a diagnosis line without
   braces took an else; white menus), fixed in p84. Not a bug: the shadows missing at screen edges
   were a fence's texture filtering (no anisotropic filtering).
 
