@@ -48,6 +48,7 @@ int _stricmp(const char *a, const char *b);   /* platform/win32_compat.c (v311g-
  * so the draw stages' bindings stay as they are */
 #define NV_GL_SCRATCH_UNIT 15
 
+static RbCaps s_rb_caps;             /* (defined with rb_init below) */
 static RbFixed s_rbf;                /* what GL has now */
 static int s_rbf_valid;
 
@@ -103,6 +104,8 @@ void rb_fixed(const RbFixed *f)
             glDisable(GL_POLYGON_OFFSET_FILL);
         }
     }
+    if ((all || f->clip01 != s_rbf.clip01) && s_rb_caps.clip01)
+        glClipControl(GL_LOWER_LEFT, f->clip01 ? GL_ZERO_TO_ONE : GL_NEGATIVE_ONE_TO_ONE);
     if (all || f->cull != s_rbf.cull || f->cull_face != s_rbf.cull_face
             || f->front_face != s_rbf.front_face) {
         if (f->cull) {
@@ -2316,6 +2319,7 @@ int rb_init(void)
     s_rb_caps.attrib_binding = GLAD_GL_ARB_vertex_attrib_binding && GLAD_GL_ARB_multi_bind
                                && glad_glBindVertexBuffers && glad_glVertexAttribFormat
                                && glad_glVertexAttribBinding;
+    s_rb_caps.clip01 = GLAD_GL_ARB_clip_control && glad_glClipControl;
     return 1;
 }
 

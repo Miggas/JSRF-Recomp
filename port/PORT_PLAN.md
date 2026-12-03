@@ -350,6 +350,14 @@ Changes inside `port/jet2/` (all marked `// port:`):
     ((zmax - c[59].z) * row w - row z), so the shader sums small numbers (`u_ffrev`);
   - the depth bias applied to it in the shader; a fragment of a triangle reaching behind the
     eye falls back to GL's depth.
+  Tested: the distant flicker gone, but close surfaces near the screen's edges flickered in and
+  out: the depth came from a screen-linear varying, wrong on triangles GL clips (a vertex behind
+  the eye or far off the screen), and those fell back to GL's coarser depth.
+- (2026-12-03) p94: the reversed depth goes into GL's own position (`ndc.z`, the vertex shaders),
+  so GL interpolates it, clipped triangles included; the fragment shader only adds the depth
+  bias (`gl_FragCoord.z` less the bias, in the 0..1 range). With `ARB_clip_control` the clip
+  range is 0..w (`RbFixed.clip01`, `RbCaps.clip01` in the backend interface), so the value is
+  not squeezed through -1..1; without it, it is (less precise, logged by the cache salt).
 
 ## Next
 
