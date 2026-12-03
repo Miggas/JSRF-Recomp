@@ -368,6 +368,7 @@ Changes inside `port/jet2/` (all marked `// port:`):
   refreshed the cache and hid it. Fix: the check is keyed on the program's own changes (a
   counter bumped by every program word and start-slot write). The p99 diagnostic is removed
   and the 1/w depth is the default again (the renderer's own; main.cpp no longer sets it).
+  Confirmed fixed: the sign and Jazz's skin right, and no distant flicker.
 
 ## Next
 
