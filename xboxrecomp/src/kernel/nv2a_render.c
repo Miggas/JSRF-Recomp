@@ -1021,6 +1021,10 @@ static const char *FS =
 "      zr = 1.0 / u_zs2 - u_poff.y;\n"
 "    else if (u_zdirect != 0 && u_poff.x != 0.0)\n"  /* the depth bias, towards the eye */
 "      zr -= u_poff.y * max(abs(dFdx(zr)), abs(dFdy(zr))) + u_poff.z;\n"
+"    /* whole steps, as the console's 24-bit buffer holds them: the same surface\n"
+"     * drawn again by another shader (a second texture pass, EQUAL or LEQUAL)\n"
+"     * gets a value a hair apart in float, and only the step makes them equal */\n"
+"    zr = floor(zr + 0.5);\n"
 "    gl_FragDepth = clamp(zr * u_zs2, 0.0, 1.0);\n"
 "  }\n"
 "#elif defined(WDEPTH) && !defined(NO_FRAGDEPTH)\n"

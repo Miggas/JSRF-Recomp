@@ -372,6 +372,12 @@ Changes inside `port/jet2/` (all marked `// port:`):
   coordinates (p95's form), and the fragment shader takes their ratio, which is zmax - z at the
   pixel on clipped triangles too (p93's screen-linear varying was not). The depth bias in the
   title's units on top, as in p93; no fallback to GL's depth.
+  Tested: the scene drawn, but every texture flickering in and out.
+- (2026-12-03) p97: the reversed depth rounded to whole steps of the 24-bit range after the bias,
+  as the console stores it. The game draws a surface again for further texture passes (EQUAL or
+  LEQUAL); another shader's value comes out a hair apart in float, and at full precision the
+  test fails at random. p93 hid it by chance: its round trip through `u_zfr` (about 16,777)
+  dropped the low bits.
 
 ## Next
 
