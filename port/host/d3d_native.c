@@ -160,8 +160,6 @@ static int native_state(uint32_t tag, NvGlState *st, NvGlVsState *vs)
             continue;
         memcpy((uint8_t *)st + f->off, (const uint8_t *)&d.st + f->off, f->words * 4u);
     }
-    if (d3dn_constants_apply(d.cpos))        /* the far depth band measures w as the native path does */
-        st->w_scale = d3dn_w_scale(&d);
     for (i = 0; i < 4; i++) {
         NvGlTexture t = d.st.tex[i];
         if (t.valid && st->tex[i].valid) {   /* what the renderer does not read: the executor's */

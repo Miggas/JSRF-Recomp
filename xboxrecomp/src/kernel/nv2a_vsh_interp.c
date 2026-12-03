@@ -664,21 +664,20 @@ int nv2a_vsh_run(const float in[NV2A_VSH_INPUTS][4], Nv2aVshOutput *out)
     return 1;
 }
 
-/* The constant the program takes its oPos.w from (a dp4 against c[k] writing oPos.w, the
- * projection's w row), or -1: the renderer measures w against it (NvGlState.w_scale). Pure. */
-int nv2a_vsh_program_w_row(const uint32_t (*prog)[4], uint32_t start)
+/* The constants the program takes oPos.x, y, z and w from (each by a dp4 against c[k] writing that
+ * component of oPos, the projection's rows), or -1 each. Pure. */
+void nv2a_vsh_program_pos_rows(const uint32_t (*prog)[4], uint32_t start, int rows[4])
 {
     static VshIns dec[NV2A_VSH_SLOTS];
-    int n = decode_from(prog, start, dec), i, k = -1;
+    int n = decode_from(prog, start, dec), i, c;
+    rows[0] = rows[1] = rows[2] = rows[3] = -1;
     for (i = 0; i < n; i++) {
         const VshIns *d = &dec[i];
-        int to_w = d->out_reg && d->oaddr == 0 && (d->omask & 1);
-        if (!to_w)
+        if (!d->out_reg || d->oaddr != 0)
             continue;
-        if (!d->out_ilu && d->mac == 7 && d->src[1].mux == 3 && !d->src[1].rel)
-            k = d->src[1].reg;
-        else
-            k = -1;
+        for (c = 0; c < 4; c++)
+            if (d->omask & (8 >> c))
+                rows[c] = (!d->out_ilu && d->mac == 7 && d->src[1].mux == 3 && !d->src[1].rel)
+                          ? d->src[1].reg : -1;
     }
-    return k;
 }

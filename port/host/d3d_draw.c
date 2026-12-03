@@ -10,7 +10,6 @@
    Not yet here: the executor's picture adjustments (widescreen, HUD scale, the menus' depth); the
    see-through fix is the renderer's own and applies. A draw this cannot take returns why, and the
    executor draws it as before. Points and lines are not drawn (nor were they by the executor). */
-#include <math.h>
 #include "d3d_native.h"
 
 #define MAX_IDX 131072u
@@ -118,27 +117,36 @@ static void vs_ff(const PortFF *ff, NvGlVsState *vs)
     }
 }
 
-static float len3(const float *v)
+/* DIAGNOSIS (p86, to be removed): the projections the game draws with, each once -- for a program
+   the constants its oPos z and w come from, for fixed function the composite's z and w rows and the
+   model-view's z row -- to see how the title's z and w relate across them */
+void d3dn_projection_survey(const NativeDraw *d)
 {
-    return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-}
-
-/* The draw's w per unit of distance from the eye. JSRF's projections keep x and y and scale z and w
-   with the field of view (w = s * eye z, s 0.0077 to 0.77 in one run), so w alone does not order two
-   draws made with different projections; the title's z does (z/w does not depend on s). The
-   renderer's far depth band compares w / s. A program: the length of its w row (the constant its
-   oPos.w comes from by a dp4: the projection's, or a whole transform's when the program has no
-   separate projection). Fixed function: the composite's w row against the model-view's z row. */
-float d3dn_w_scale(const NativeDraw *d)
-{
-    float s = 0.0f;
+    static float seen[64][8];
+    static int nseen;
+    float k[8] = { 0 };
+    const float *c = d3dn_constants(NULL);
+    int i;
+    if (nseen >= 64 || d->flat)
+        return;
     if (d->mode == NV_GL_VS_FF) {
-        float mz = len3(&d->ff.mv[0][8]);
-        if (mz > 0.0f)
-            s = len3(&d->ff.composite[12]) / mz;
-    } else if (d->wrow >= 0 && d->wrow < 192)
-        s = len3(d3dn_constants(NULL) + d->wrow * 4);
-    return s > 1.0e-6f ? s : 0.0f;
+        memcpy(k, &d->ff.composite[8], 8 * sizeof(float));
+    } else if (d->rows[2] >= 0 && d->rows[3] >= 0 && d->rows[2] < 192 && d->rows[3] < 192) {
+        memcpy(k, c + d->rows[2] * 4, 16);
+        memcpy(k + 4, c + d->rows[3] * 4, 16);
+    } else
+        return;
+    for (i = 0; i < nseen; i++)
+        if (!memcmp(seen[i], k, sizeof k))
+            return;
+    memcpy(seen[nseen++], k, sizeof k);
+    if (d->mode == NV_GL_VS_FF)
+        port_log("projection: tag %u fixed function, composite z %g %g %g %g, w %g %g %g %g;"
+                 " model-view z %g %g %g %g; zmax %g\n", d->tag, k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7],
+                 d->ff.mv[0][8], d->ff.mv[0][9], d->ff.mv[0][10], d->ff.mv[0][11], d->st.zmax);
+    else
+        port_log("projection: tag %u program, z c%d %g %g %g %g, w c%d %g %g %g %g; zmax %g\n", d->tag,
+                 d->rows[2], k[0], k[1], k[2], k[3], d->rows[3], k[4], k[5], k[6], k[7], d->st.zmax);
 }
 
 /* Everything a draw needs from the renderer's side, before anything is sent */
@@ -264,7 +272,7 @@ static int build(const NativeDraw *d, const uint32_t *idx, uint32_t n, Built *b)
     b->st.surf_host = (uint8_t *)gm + b->st.surf_va;
     b->st.zdirect_off = !title_depth(d);
     b->st.screen_space = d->mode != NV_GL_VS_FF && d->flat;   /* positions already on the screen */
-    b->st.w_scale = d3dn_w_scale(d);
+    d3dn_projection_survey(d);
     memset(&b->vs, 0, sizeof b->vs);
     b->vs.mode = d->mode == 3 ? NV_GL_VS_PROGRAM : d->mode;
     b->vs.present = present;

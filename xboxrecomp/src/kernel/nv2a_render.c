@@ -94,11 +94,10 @@ static double s_rf_k;                   /* the latched k for the paths without a
 typedef struct GlProg {
     GLuint id;
     GLint L_bmat, L_bls, L_osi;
-    GLint L_hud, L_zbase, L_zfr, L_scr, L_bgfar, L_wscale, L_wsk, L_wsc, L_ws2d, L_wsedge, L_vp, L_zs, L_zs2, L_zdirect, L_poff, L_rc_on, L_cicw, L_aicw, L_cocw, L_aocw, L_f0, L_f1, L_final0, L_final1, L_fc0, L_fc1, L_control, L_sp, L_clipmode, L_fogc, L_atest, L_afunc, L_aref, L_tscale, L_iscube, L_tvalid, L_vsmode, L_present, L_c, L_prog, L_nins, L_comp, L_mv, L_imv0, L_texm, L_skin, L_light, L_texm_on, L_texgen, L_texpl, L_samb, L_emis, L_malpha, L_cmat, L_lmask, L_spec, L_lamb, L_ldif, L_lspc, L_lhalf, L_ldir, L_lpos, L_latt, L_lrange, L_fog_en, L_fog_mode, L_fogp;
+    GLint L_hud, L_zbase, L_zfr, L_scr, L_bgfar, L_wsk, L_wsc, L_ws2d, L_wsedge, L_vp, L_zs, L_zs2, L_zdirect, L_poff, L_rc_on, L_cicw, L_aicw, L_cocw, L_aocw, L_f0, L_f1, L_final0, L_final1, L_fc0, L_fc1, L_control, L_sp, L_clipmode, L_fogc, L_atest, L_afunc, L_aref, L_tscale, L_iscube, L_tvalid, L_vsmode, L_present, L_c, L_prog, L_nins, L_comp, L_mv, L_imv0, L_texm, L_skin, L_light, L_texm_on, L_texgen, L_texpl, L_samb, L_emis, L_malpha, L_cmat, L_lmask, L_spec, L_lamb, L_ldif, L_lspc, L_lhalf, L_ldir, L_lpos, L_latt, L_lrange, L_fog_en, L_fog_mode, L_fogp;
     GLint L_s2d[4], L_scube[4];
     /* What this program's uniforms were last set to (apply_state). */
     int ap_valid, ap_w, ap_h, ap_zdirect, ap_scr, ap_ws2d, ap_wsedge, ap_bgfar;
-    float ap_wscale;
     float ap_wsk, ap_wsc, ap_hud[3];
     NvGlState ap;
     float ap_poff[3];
@@ -680,7 +679,7 @@ static const char *FS =
 "#endif\n"
 "noperspective in float v_z; noperspective in float v_zr; uniform float u_zfr;\n"
 "noperspective in float v_behind;\nflat in float v_flat;\n"
-"uniform float u_zs2; uniform int u_zdirect; uniform vec3 u_poff; uniform int u_bgfar; uniform float u_wscale;\n"
+"uniform float u_zs2; uniform int u_zdirect; uniform vec3 u_poff; uniform int u_bgfar;\n"
 "#ifndef ZTOL\n#define ZTOL 1.0e-3\n#endif\n"
 "const float u_ztol = ZTOL;\n"
 "out vec4 o_col;\n"
@@ -975,9 +974,9 @@ static const char *FS =
 "   * keeps the same relative precision at any distance */\n"
 "  {\n"
 "#ifdef OLD_CLIP\n"
-"    float zl = v_zw.x / v_zw.y, ww = v_zw.y / u_wscale;\n"
+"    float zl = v_zw.x / v_zw.y, ww = v_zw.y;\n"
 "#else\n"
-"    float zl = v_z * u_zs2, ww = ((v_iw != 0.0) ? 1.0 / v_iw : 1.0) / u_wscale;\n"
+"    float zl = v_z * u_zs2, ww = (v_iw != 0.0) ? 1.0 / v_iw : 1.0;\n"
 "#endif\n"
 "    /* v197e: two bands. Nearer than WDEPTH_NEAR (and everything 2D or\n"
 "     * orthographic, every w 1): the title's own z, reversed, in 0.5..1, so\n"
@@ -1238,7 +1237,7 @@ static void get_locs(GlProg *p)
 #define U(v) p->L_##v = rb_uniform_loc(id, "u_" #v)
     U(bmat); U(bls); U(osi);
     U(zbase); U(zfr);
-    U(hud); U(scr); U(bgfar); U(wscale); U(wsk); U(wsc); U(ws2d); U(wsedge); U(vp); U(zs); U(zs2); U(zdirect); U(poff); U(rc_on); U(cicw); U(aicw); U(cocw);
+    U(hud); U(scr); U(bgfar); U(wsk); U(wsc); U(ws2d); U(wsedge); U(vp); U(zs); U(zs2); U(zdirect); U(poff); U(rc_on); U(cicw); U(aicw); U(cocw);
     U(aocw); U(f0); U(f1); U(final0); U(final1); U(fc0); U(fc1); U(control); U(sp);
     U(clipmode); U(fogc); U(atest); U(afunc); U(aref); U(tscale); U(iscube); U(tvalid);
     U(vsmode); U(present); U(c); U(prog); U(nins); U(comp); U(mv); U(imv0); U(texm);
@@ -4776,13 +4775,6 @@ static void apply_state(const NvGlState *st, const GlSurf *s)
     if (all || P->ap_bgfar != (int)st->bg_far) {             /* v200d */
         rb_u1i(P->L_bgfar, (GLint)st->bg_far);
         P->ap_bgfar = (int)st->bg_far;
-    }
-    {   /* the draw's w per unit of eye distance: the far band's 1/w measured alike for every projection */
-        float ws = st->w_scale > 0.0f ? st->w_scale : 1.0f;
-        if (all || P->ap_wscale != ws) {
-            rb_u1f(P->L_wscale, ws);
-            P->ap_wscale = ws;
-        }
     }
     if (all || P->ap_scr != (int)st->screen_space) {
         rb_u1i(u_scr, (GLint)st->screen_space);

@@ -304,7 +304,11 @@ Changes inside `port/jet2/` (all marked `// port:`):
   distance, and the far band compares w / w_scale: a program's from its w row (the constant its
   oPos.w comes from by a dp4, `nv2a_vsh_program_w_row`), fixed function's from the composite's w
   row against the model-view's z row; the executor's draws get it at the substitution. 0 (the
-  recomp) keeps w as it was. p82 broke fixed function for two builds (a diagnosis line without
+  recomp) keeps w as it was. p85 kept the distant flicker away but did not fix the sign and broke
+  other things (the near band was decided on the scaled w too: the menus, w per eye unit 0.0077,
+  left it); p86 is p84's picture again, and logs each projection the game draws with (the
+  constants a program's oPos z and w come from, fixed function's composite rows) to design the fix
+  from what they are. p82 broke fixed function for two builds (a diagnosis line without
   braces took an else; white menus), fixed in p84. Not a bug: the shadows missing at screen edges
   were a fence's texture filtering (no anisotropic filtering).
 
