@@ -2,14 +2,16 @@
    of the decompilation) in C++ for the native port.
 
    Each function does the same SSE operations, in the same order, as the assembly, through the
-   compiler's intrinsics, so the results are the same to the bit (rcpss and rsqrtss included: the
-   game's LookAt and InverseMatrix use the hardware's approximations, not a division). The matrices
+   compiler's intrinsics, so the results are the same to the bit. rcpss and rsqrtss (LookAt and
+   InverseMatrix use the approximations, not a division) are the Pentium III's (port_p3.h): the host's
+   own differ on AMD CPUs. The matrices
    are rows of four floats, 16-byte aligned; a vector v is transformed as v.x*row0 + v.y*row1 +
    v.z*row2 + row3. Build with SSE math and no contraction (-msse2 -mfpmath=sse -ffp-contract=off). */
 
 #include "../../jet2/src/MUSASHI/MMatrix.hpp"
 #include "../../jet2/src/MUSASHI/MMath.hpp"
 #include <xmmintrin.h>
+#include <port_p3.h>
 
 extern float * * g_lplpCurrentMatrix;
 extern float * g_lpMatrixStackBase;
@@ -193,8 +195,8 @@ void __fastcall MultiMatrixReverse(float * m) {
 	SetRow(c, 3, _mm_add_ps(_mm_add_ps(a, b), _mm_add_ps(d, e)));
 }
 
-static inline float Rsqrt(float f) { return _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(f))); }
-static inline float Rcp(float f) { return _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(f))); }
+static inline float Rsqrt(float f) { return port_p3_rsqrt(f); }
+static inline float Rcp(float f) { return port_p3_rcp(f); }
 static inline float Neg(float f) { return -f; }   // the original xors the sign bit (g_fNegZeros)
 
 // The lookAt matrix's upper 3x3 as rows [a 0 b] [0 1 0] [c 0 a] (about y) or [1 0 0] [0 a b] [0 c a] (about x)
@@ -322,7 +324,7 @@ static inline __m128 SwapLane(__m128 v, int p) {
 static void InvertStep(float * m, int p) {
 	__m128 zero = _mm_setzero_ps();
 	__m128 x0 = SwapLane(Row(m, p), p);
-	__m128 inv = SplatLane0(_mm_rcp_ss(x0));
+	__m128 inv = Splat(Rcp(_mm_cvtss_f32(x0)));
 	x0 = _mm_move_ss(_mm_mul_ps(x0, inv), inv);
 	if (p == 0) SetRow(m, 0, x0);
 	for (int k = 0; k < 4; k++) {

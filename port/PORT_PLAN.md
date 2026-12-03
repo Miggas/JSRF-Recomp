@@ -98,6 +98,7 @@ Changes inside `port/jet2/` (all marked `// port:`):
 | `MUSASHI/CEventGroup.cpp` | `void *` to `LPSECURITY_ATTRIBUTES` cast for `CreateEventA` |
 | `MUSASHI/MGameGL.cpp` | `MultiplyForShader`: the same products in C (the asm takes a global's address with `offset`, which clang's MS asm can't) |
 | `JSRF/Event/Action.hpp` | `eACTID_NOTINDEXED` is -1, not `0xFFFFFFFF`: clang makes an enum with no negative value unsigned, so `0 <= id` was always true and unindexed actions went to `m_lpActTbl[-1]` (VC7's enums are int) |
+| `MUSASHI/MMath.cpp`, `SseHelpers.cpp`, `CollisionPlane.cpp`, `MeshLists.cpp`, `ShadowVolumes.cpp`, `DeviceSetup.cpp`, `DeviceLights.cpp` | each `rcpss`/`rsqrtss` through `P3_RCPSS`/`P3_RSQRTSS` (`port_p3.h`): the host's estimates differ from the console's on AMD CPUs |
 | `CRI/cri_ext.h` | three prototypes made unprototyped: the CRI objects define them with their own pointer types |
 | `JSRF/Mission/ObjectiveGroup.cpp`, `JSRF/Effect/CLightingAction.cpp`, `JSRF/Player/PlayerHelpers.cpp`, `JSRF/Stage/CPointRegistry.cpp`, `JSRF/Stage/CSysTagManager.cpp`, `JSRF/Hud/CTextRenderer.cpp`, `JSRF/Hud/CMessageWindowManager.cpp`, `JSRF/Menu/VersusTagSaves.cpp` | 17 functions defined `inline` in one unit and called from others (VC7 kept a body; clang inlines every use and keeps none): not inline in the port |
 
@@ -111,9 +112,12 @@ Changes inside `port/jet2/` (all marked `// port:`):
 - `port/src/MUSASHI/MatrixStack.cpp`: the matrix stack of `MatrixStack.asm` and
   `MatrixQuaternions.asm` (34 functions) in C++ with SSE intrinsics, operation for
   operation, so the results are the same to the bit (the game's `LookAt` and
-  `InverseMatrix` use the CPU's `rsqrtss`/`rcpss` approximations, kept). Checked
+  `InverseMatrix` use the `rsqrtss`/`rcpss` approximations: the Pentium III's, since p89). Checked
   against plain matrix maths (`MultiMatrix` exact; inverse, rotations, quaternion,
   look-at as expected).
+- `port/src/P3Estimates.cpp` and `port/include/port_p3.h`: `rcpss` and `rsqrtss` with the
+  Pentium III's results (the recomp's tables), as C functions and as asm helpers that keep every
+  register, for Jet2's inline asm (`P3_RCPSS`, `P3_RSQRTSS`).
 - `port/src/folded.c`, written by `port/tools/folded.py` from `JSRF/aliases.asm`: the
   26 names the original's linker folded onto one body, as `/alternatename` directives
   for lld (as MSVC's link did), the names matched between the two manglings.
@@ -302,6 +306,13 @@ Changes inside `port/jet2/` (all marked `// port:`):
     unit 0.62 in play, 0.77 elsewhere, 0.0077 with a near plane at 653 in the menus);
   - p85 (w divided by that scale) kept the flicker away, did not fix the sign and broke other
     things; p87 (w in near-plane units) was not tested.
+- (2026-12-03) p89: rcpss and rsqrtss give the Pentium III's results (port/include/port_p3.h,
+  port/src/P3Estimates.cpp, with the recomp's tables from jsrf_recomp/src/sse_p3.h). The game's
+  code ran the host's instructions, whose low bits differ on AMD CPUs (the recomp's v125 problem):
+  normalising, colour / 255, collision planes, shadow volumes, the 2D projections, LookAt and
+  InverseMatrix. Jet2's 18 inline-asm sites call an asm helper that keeps every register
+  (P3_RCPSS / P3_RSQRTSS); the matrix stack calls the C forms. The helpers were checked against
+  the tables over all 2^32 inputs; the exe has no rcpss or rsqrtss left.
 
 ## Next
 

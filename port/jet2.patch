@@ -805,6 +805,80 @@ index d39daed..3e870d5 100644
 +			PORT_TRACE("ReadObjects", hr);
 @@ -863,0 +875 @@ HRESULT __stdcall CInputManager::PollDevices(UINT * deviceCount, UINT * objectCo
 +				PORT_TRACE("Update", hr);
+diff --git a/src/MUSASHI/CollisionPlane.cpp b/src/MUSASHI/CollisionPlane.cpp
+index ee6c3a5..63edd7c 100644
+--- a/src/MUSASHI/CollisionPlane.cpp
++++ b/src/MUSASHI/CollisionPlane.cpp
+@@ -23,0 +24,3 @@ bytes of each user pin which one it reads.
++#ifdef JSRF_PORT
++#include <port_p3.h>   // port: rcpss and rsqrtss as the Pentium III gives them
++#endif
+@@ -196,0 +200,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RSQRTSS(xmm4)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -197,0 +204 @@ __asm {
++#endif
+@@ -542,0 +550,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RSQRTSS(xmm0)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -543,0 +554 @@ __asm {
++#endif
+@@ -748,0 +760,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RCPSS(xmm0)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -749,0 +764 @@ __asm {
++#endif
+@@ -806,0 +822,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RSQRTSS(xmm4)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -807,0 +826 @@ __asm {
++#endif
+diff --git a/src/MUSASHI/DeviceLights.cpp b/src/MUSASHI/DeviceLights.cpp
+index 926ed51..e1a3f1e 100644
+--- a/src/MUSASHI/DeviceLights.cpp
++++ b/src/MUSASHI/DeviceLights.cpp
+@@ -5,0 +6,3 @@ The object after MGameGL: the order the compiler emits MGameGL in ends there.
++#ifdef JSRF_PORT
++#include <port_p3.h>   // port: rcpss and rsqrtss as the Pentium III gives them
++#endif
+@@ -995,0 +999,4 @@ __asm {
++#ifdef JSRF_PORT
++	movss xmm2, dword ptr [eax + 8]   // port: the low lane is the one used
++	P3_RCPSS(xmm2)
++#else
+@@ -996,0 +1004 @@ __asm {
++#endif
+@@ -1026,0 +1035,4 @@ __asm {
++#ifdef JSRF_PORT
++	movss xmm2, dword ptr [edx]   // port: the low lane is the one used
++	P3_RCPSS(xmm2)
++#else
+@@ -1027,0 +1040,5 @@ __asm {
++#endif
++#ifdef JSRF_PORT
++	movss xmm3, dword ptr [edx + 8]   // port: the low lane is the one used
++	P3_RCPSS(xmm3)
++#else
+@@ -1028,0 +1046 @@ __asm {
++#endif
+diff --git a/src/MUSASHI/DeviceSetup.cpp b/src/MUSASHI/DeviceSetup.cpp
+index 05e4491..da42db9 100644
+--- a/src/MUSASHI/DeviceSetup.cpp
++++ b/src/MUSASHI/DeviceSetup.cpp
+@@ -3,0 +4,3 @@
++#ifdef JSRF_PORT
++#include <port_p3.h>   // port: rcpss and rsqrtss as the Pentium III gives them
++#endif
+@@ -19,0 +23,3 @@ alphaSet:
++#ifdef JSRF_PORT
++		P3_RCPSS(xmm4)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -20,0 +27 @@ alphaSet:
++#endif
 diff --git a/src/MUSASHI/GraphicsInitialize.cpp b/src/MUSASHI/GraphicsInitialize.cpp
 index f9ffe5b..36fa6c3 100644
 --- a/src/MUSASHI/GraphicsInitialize.cpp
@@ -943,10 +1017,39 @@ index 99e616c..117fea6 100644
 @@ -794,0 +809 @@ __asm {
 +#endif
 diff --git a/src/MUSASHI/MMath.cpp b/src/MUSASHI/MMath.cpp
-index 05ac240..30f2859 100644
+index 05ac240..39f32ca 100644
 --- a/src/MUSASHI/MMath.cpp
 +++ b/src/MUSASHI/MMath.cpp
-@@ -770,0 +771,8 @@ unsigned int * __stdcall MMath_ExportLibrary() {
+@@ -18,0 +19,3 @@ Results of the float-returning functions pass through the g_floatResults scratch
++#ifdef JSRF_PORT
++#include <port_p3.h>   // port: rcpss and rsqrtss as the Pentium III gives them
++#endif
+@@ -225,0 +229,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RSQRTSS(xmm0)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -226,0 +233 @@ __asm {
++#endif
+@@ -253,0 +261,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RSQRTSS(xmm0)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -254,0 +265 @@ __asm {
++#endif
+@@ -365,0 +377,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RSQRTSS(xmm0)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -366,0 +381 @@ __asm {
++#endif
+@@ -412,0 +428,4 @@ __asm {
++#ifdef JSRF_PORT
++	movss xmm1, dword ptr [eax+ecx*8+4]   // port: the low lane is the one used
++	P3_RCPSS(xmm1)
++#else
+@@ -413,0 +433 @@ __asm {
++#endif
+@@ -770,0 +791,8 @@ unsigned int * __stdcall MMath_ExportLibrary() {
 +#ifdef JSRF_PORT
 +	// port: the three globals as the one block the importer reads (see MMatrix_ExportLibrary)
 +	static unsigned int block[3];
@@ -955,7 +1058,7 @@ index 05ac240..30f2859 100644
 +	block[2] = g_scratchStateCopy_MAYBE;
 +	return block;
 +#else
-@@ -771,0 +780 @@ unsigned int * __stdcall MMath_ExportLibrary() {
+@@ -771,0 +800 @@ unsigned int * __stdcall MMath_ExportLibrary() {
 +#endif
 diff --git a/src/MUSASHI/MMatrix.cpp b/src/MUSASHI/MMatrix.cpp
 index 6db29e5..1a68275 100644
@@ -974,6 +1077,67 @@ index 6db29e5..1a68275 100644
 +	return &block.m_Version;
 +#else
 @@ -128,0 +140 @@ Seems to serve to save the state of the matrix stack.
++#endif
+diff --git a/src/MUSASHI/MeshLists.cpp b/src/MUSASHI/MeshLists.cpp
+index 4c3d35e..c69c5a8 100644
+--- a/src/MUSASHI/MeshLists.cpp
++++ b/src/MUSASHI/MeshLists.cpp
+@@ -43,0 +44,3 @@ ends at 0x001E1797 where that vtable begins.
++#ifdef JSRF_PORT
++#include <port_p3.h>   // port: rcpss and rsqrtss as the Pentium III gives them
++#endif
+@@ -2006,0 +2010,3 @@ L15D125:
++#ifdef JSRF_PORT
++	P3_RSQRTSS(xmm4)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -2007,0 +2014 @@ L15D125:
++#endif
+diff --git a/src/MUSASHI/ShadowVolumes.cpp b/src/MUSASHI/ShadowVolumes.cpp
+index 6bfd37e..0eeaf61 100644
+--- a/src/MUSASHI/ShadowVolumes.cpp
++++ b/src/MUSASHI/ShadowVolumes.cpp
+@@ -6,0 +7,3 @@ has the evidence for its edges.
++#ifdef JSRF_PORT
++#include <port_p3.h>   // port: rcpss and rsqrtss as the Pentium III gives them
++#endif
+@@ -266,0 +270,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RCPSS(xmm4)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -267,0 +274 @@ __asm {
++#endif
+diff --git a/src/MUSASHI/SseHelpers.cpp b/src/MUSASHI/SseHelpers.cpp
+index cac5022..a942641 100644
+--- a/src/MUSASHI/SseHelpers.cpp
++++ b/src/MUSASHI/SseHelpers.cpp
+@@ -9,0 +10,3 @@ SseHelpers.hpp.
++#ifdef JSRF_PORT
++#include <port_p3.h>   // port: rcpss and rsqrtss as the Pentium III gives them
++#endif
+@@ -70,0 +74,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RCPSS(xmm3)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -71,0 +78 @@ __asm {
++#endif
+@@ -102,0 +110,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RCPSS(xmm4)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -103,0 +114 @@ __asm {
++#endif
+@@ -123,0 +135,4 @@ __asm {
++#ifdef JSRF_PORT
++	movss xmm0, dword ptr [esp+4]   // port: the low lane is the one used
++	P3_RCPSS(xmm0)
++#else
+@@ -124,0 +140 @@ __asm {
++#endif
+@@ -193,0 +210,3 @@ __asm {
++#ifdef JSRF_PORT
++	P3_RSQRTSS(xmm0)   // port: the Pentium III's estimate (port_p3.h)
++#else
+@@ -194,0 +214 @@ __asm {
 +#endif
 diff --git a/src/XDK/D3D/clear.cpp b/src/XDK/D3D/clear.cpp
 index c57fda2..0e7b55c 100644
