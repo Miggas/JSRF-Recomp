@@ -630,6 +630,23 @@ index 9c3aee4..ccff10c 100644
 +inline
 +#endif
 +RegisteredPoint * CPointRegistry::FindPoint(int id) {   // port: not inline, another unit calls it
+diff --git a/src/JSRF/Stage/CStage.cpp b/src/JSRF/Stage/CStage.cpp
+index 41b6a19..f869004 100644
+--- a/src/JSRF/Stage/CStage.cpp
++++ b/src/JSRF/Stage/CStage.cpp
+@@ -62,0 +63,4 @@ inline void CStage::DrawListFreezeCam(unsigned phase) {
++#ifdef JSRF_PORT
++// port: the native path keeps additive layers' depth writes off in the map's passes (d3d_state.c)
++extern "C" void __cdecl port_native_map_pass(int on);
++#endif
+@@ -63,0 +68,3 @@ void CStage::DrawListDefault(unsigned phase) {
++#ifdef JSRF_PORT
++	port_native_map_pass(1);
++#endif
+@@ -83,0 +91,3 @@ void CStage::DrawListDefault(unsigned phase) {
++#ifdef JSRF_PORT
++	port_native_map_pass(0);
++#endif
 diff --git a/src/JSRF/Stage/CStageObjectSet.cpp b/src/JSRF/Stage/CStageObjectSet.cpp
 index 3a88237..6a6976a 100644
 --- a/src/JSRF/Stage/CStageObjectSet.cpp

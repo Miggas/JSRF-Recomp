@@ -5,6 +5,7 @@
    and its device. Each value was checked against the decoded GPU commands at 200,000 draws
    (p45-p51) before the native path used it. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 #include "d3d_native.h"
 #include "d3d/d3d8_swizzle.h"
@@ -288,6 +289,30 @@ static void build_ff_combiners(void *dev, Nv2aCombiner *rc)
         rc->factor0[i] = rc->factor1[i] = rs[RS_TEXTUREFACTOR];
 }
 
+/* The stage's map passes (CStage::DrawListDefault: static, transparent, sorted, own-matrix) say
+   when they run. In them an additive layer (destination factor ONE: glows, the Skyscraper
+   District's light pillars) does not write depth: the pillars wrote it, so the chain-link floor
+   drawn after them went missing wherever a pillar was in front (the game's own bug, on the Xbox
+   too). Only the map's: the graffiti souls and secret tapes draw additively outside the passes
+   and need their depth. (ZERO, ONE leaves the colour alone: a depth-only pass, kept.) The recomp's
+   v237/v239; RECOMP_GL_ADDITIVE_DEPTH=1 keeps the game's writes. */
+static int g_map_pass;
+
+void __cdecl port_native_map_pass(int on)
+{
+    g_map_pass = on;
+}
+
+static int additive_depth_kept(void)
+{
+    static int keep = -1;
+    if (keep < 0) {
+        const char *e = getenv("RECOMP_GL_ADDITIVE_DEPTH");
+        keep = e && e[0] == '1';
+    }
+    return keep;
+}
+
 int d3dn_state(void *dev, NvGlState *st)
 {
     const uint32_t *rs = D3D__RenderState;
@@ -375,6 +400,9 @@ int d3dn_state(void *dev, NvGlState *st)
     st->blend_dfactor = rs[RS_DESTBLEND];
     st->blend_equation = rs[RS_BLENDOP];
     st->blend_color = rs[RS_BLENDCOLOR];
+    if (g_map_pass && st->blend_enable && st->blend_dfactor == 1 && st->blend_sfactor != 0 && st->depth_mask
+            && !additive_depth_kept())
+        st->depth_mask = 0;
     st->color_mask = rs[RS_COLORWRITEENABLE];
     st->cull_enable = rs[RS_CULLMODE] != 0;
     st->cull_face = rs[RS_CULLMODE] == rs[RS_FRONTFACE] ? 0x404 : 0x405;
