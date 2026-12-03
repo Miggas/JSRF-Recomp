@@ -348,6 +348,15 @@ Changes inside `port/jet2/` (all marked `// port:`):
   prove it. Next time: find which draws flicker (the draw log, F9) and what their depths are,
   before changing anything.
 
+- (2026-12-03) Measured, no change made: in the draw log of play (Shibuya Terminal, near Jazz,
+  99th Street) every 3D draw, the characters' vertex programs included, has the same depth
+  mapping as the map, z = A - B/w with B about 12.85 million and A about 16.7806 million. So
+  the game's own numbers for Jazz and the sign are on the map's scale; what puts them in front
+  under the 1/w depth happens in the port's native path.
+- (2026-12-03) p99, diagnostic only: an F9 draw log also covers the native path's draws, each
+  with the executor's reading (CPU transform of its first vertices: z and w ranges) and what
+  the native path does with it (pipeline, program size), to compare with the old path's.
+
 ## Next
 
 1. Stage 3 proper, no push buffers, in this order:
