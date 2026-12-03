@@ -94,14 +94,13 @@ static double s_rf_k;                   /* the latched k for the paths without a
 typedef struct GlProg {
     GLuint id;
     GLint L_bmat, L_bls, L_osi;
-    GLint L_hud, L_zbase, L_zfr, L_scr, L_bgfar, L_wsk, L_wsc, L_ws2d, L_wsedge, L_vp, L_zs, L_zs2, L_zdirect, L_poff, L_rc_on, L_cicw, L_aicw, L_cocw, L_aocw, L_f0, L_f1, L_final0, L_final1, L_fc0, L_fc1, L_control, L_sp, L_clipmode, L_fogc, L_atest, L_afunc, L_aref, L_tscale, L_iscube, L_tvalid, L_vsmode, L_present, L_c, L_prog, L_nins, L_comp, L_ffrev, L_mv, L_imv0, L_texm, L_skin, L_light, L_texm_on, L_texgen, L_texpl, L_samb, L_emis, L_malpha, L_cmat, L_lmask, L_spec, L_lamb, L_ldif, L_lspc, L_lhalf, L_ldir, L_lpos, L_latt, L_lrange, L_fog_en, L_fog_mode, L_fogp;
+    GLint L_hud, L_zbase, L_zfr, L_scr, L_bgfar, L_wsk, L_wsc, L_ws2d, L_wsedge, L_vp, L_zs, L_zs2, L_zdirect, L_poff, L_rc_on, L_cicw, L_aicw, L_cocw, L_aocw, L_f0, L_f1, L_final0, L_final1, L_fc0, L_fc1, L_control, L_sp, L_clipmode, L_fogc, L_atest, L_afunc, L_aref, L_tscale, L_iscube, L_tvalid, L_vsmode, L_present, L_c, L_prog, L_nins, L_comp, L_mv, L_imv0, L_texm, L_skin, L_light, L_texm_on, L_texgen, L_texpl, L_samb, L_emis, L_malpha, L_cmat, L_lmask, L_spec, L_lamb, L_ldif, L_lspc, L_lhalf, L_ldir, L_lpos, L_latt, L_lrange, L_fog_en, L_fog_mode, L_fogp;
     GLint L_s2d[4], L_scube[4];
     /* What this program's uniforms were last set to (apply_state). */
     int ap_valid, ap_w, ap_h, ap_zdirect, ap_scr, ap_ws2d, ap_wsedge, ap_bgfar;
     float ap_wsk, ap_wsc, ap_hud[3];
     NvGlState ap;
     float ap_poff[3];
-    float ap_ffrev[4];                /* RECOMP_GL_WDEPTH=2: the FF reversed depth row */
     GLint ap_isc[4], ap_tv[4];
     float ap_tsc[4][2];
     /* Vertex-shader uniforms (upload_vs). */
@@ -220,11 +219,10 @@ static const char *VS_FF =
 "layout(location=14) in vec4 i14; layout(location=15) in vec4 i15;\n"
 "uniform vec2 u_vp; uniform int u_scr; uniform float u_wsk; uniform float u_wsc; uniform int u_ws2d; uniform int u_wsedge;\n"
 "uniform vec3 u_hud;\n"
-"uniform float u_zs; uniform float u_zbase; uniform float u_zfr;\n"
+"uniform float u_zs; uniform float u_zbase;\n"
 "uniform uint u_present;\n"
 "uniform vec4 u_c[192];\n"
 "uniform mat4 u_comp; uniform mat4 u_mv[4]; uniform mat4 u_imv0; uniform mat4 u_texm[4];\n"
-"uniform vec4 u_ffrev;\n"
 "uniform int u_skin; uniform int u_light; uniform int u_texm_on[4]; uniform int u_texgen[16];\n"
 "uniform vec4 u_texpl[16];\n"
 "uniform vec3 u_samb; uniform vec3 u_emis; uniform float u_malpha;\n"
@@ -242,7 +240,6 @@ static const char *VS_FF =
 "noperspective out float q_fog; noperspective out float v_iw;\n"
 "#endif\n"
 "noperspective out float v_z; noperspective out float v_zr;\n"
-"out float v_zrw; out float v_w;\n"
 "noperspective out float v_behind;\nflat out float v_flat;\n"
 "vec4 V[16];\n"
 "bool has(int a) { return ((u_present >> uint(a)) & 1u) != 0u; }\n"
@@ -304,10 +301,6 @@ static const char *VS_FF =
 "  d1.rgb = clamp(sp, 0.0, 1.0);\n"
 "  d0.a = (df_src == 1u) ? vd.a : (df_src == 2u ? vs.a : u_malpha);\n"
 "}\n"
-"/* RECOMP_GL_WDEPTH=2: zmax - screen z of an unskinned fixed-function vertex,\n"
-" * from u_ffrev (worked out in double, so the large terms cancel exactly);\n"
-" * -1 when not known */\n"
-"float ff_zrev = -1.0;\n"
 "void run_ff(out vec4 pos, out vec4 d0, out vec4 d1, out float fz, out vec4 t[4]) {\n"
 "  vec4 P = V[0];\n"
 "  vec4 eye = vec4(0.0), clip;\n"
@@ -325,7 +318,6 @@ static const char *VS_FF =
 "  } else {\n"
 "    eye = u_mv[0] * P;\n"
 "    clip = u_comp * P;\n"
-"    if (clip.w != 0.0 && u_ffrev != vec4(0.0)) ff_zrev = dot(u_ffrev, P) / clip.w;\n"
 "  }\n"
 "  pos = vec4(0.0, 0.0, 0.0, clip.w);\n"
 "  if (clip.w != 0.0) pos.xyz = clip.xyz / clip.w + u_c[59].xyz;\n"
@@ -418,16 +410,7 @@ static const char *VS_FF =
 "  vec3 ndc = vec3(pos.x * (2.0 / u_vp.x) - 1.0, 1.0 - pos.y * (2.0 / u_vp.y),\n"
 "                  pos.z * u_zs * 2.0 - 1.0);\n"
 "  float iw = (w > 0.0 || w < 0.0) ? 1.0 / w : 1.0;\n"
-"#ifdef REVZ\n"
-"  /* RECOMP_GL_WDEPTH=2: zmax - z (the title's z counted down from the far end,\n"
-"   * worked out where it is exact) times w, and w, both interpolated with\n"
-"   * perspective in true clip coordinates: their ratio is zmax - z at the pixel,\n"
-"   * right on triangles GL clips too (a vertex behind the eye or far off screen) */\n"
-"  gl_Position = (w != 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
-"  v_zrw = ((ff_zrev >= 0.0) ? ff_zrev : u_zfr - (pos.z - u_zbase)) * gl_Position.w; v_w = gl_Position.w;\n"
-"#else\n"
 "  gl_Position = (w < 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
-"#endif\n"
 "  v_iw = iw;\n"
 "  q_d0 = d0 * iw; q_d1 = d1 * iw; q_t0 = t[0] * iw; q_t1 = t[1] * iw;\n"
 "  q_t2 = t[2] * iw; q_t3 = t[3] * iw; q_fog = fog * iw;\n"
@@ -467,7 +450,7 @@ static const char *VSH_HEAD =
 "layout(location=14) in vec4 i14; layout(location=15) in vec4 i15;\n"
 "uniform vec2 u_vp; uniform int u_scr; uniform float u_wsk; uniform float u_wsc; uniform int u_ws2d; uniform int u_wsedge;\n"
 "uniform vec3 u_hud;\n"
-"uniform float u_zs; uniform float u_zbase; uniform float u_zfr;\n"
+"uniform float u_zs; uniform float u_zbase;\n"
 "uniform vec4 u_c[192];\n"
 "uniform int u_fog_en; uniform uint u_fog_mode; uniform vec2 u_fogp;\n"
 "#ifdef OLD_CLIP\n"
@@ -480,7 +463,6 @@ static const char *VSH_HEAD =
 "noperspective out float q_fog; noperspective out float v_iw;\n"
 "#endif\n"
 "noperspective out float v_z; noperspective out float v_zr;\n"
-"out float v_zrw; out float v_w;\n"
 "noperspective out float v_behind;\nflat out float v_flat;\n"
 "float fogf(float d) {\n"
 "  if (u_fog_en == 0) return 1.0;\n"
@@ -567,16 +549,7 @@ static const char *VSH_TAIL =
 "  vec3 ndc = vec3(pos.x * (2.0 / u_vp.x) - 1.0, 1.0 - pos.y * (2.0 / u_vp.y),\n"
 "                  pos.z * u_zs * 2.0 - 1.0);\n"
 "  float iw = (w > 0.0 || w < 0.0) ? 1.0 / w : 1.0;\n"
-"#ifdef REVZ\n"
-"  /* RECOMP_GL_WDEPTH=2: zmax - z (the title's z counted down from the far end,\n"
-"   * worked out where it is exact) times w, and w, both interpolated with\n"
-"   * perspective in true clip coordinates: their ratio is zmax - z at the pixel,\n"
-"   * right on triangles GL clips too (a vertex behind the eye or far off screen) */\n"
-"  gl_Position = (w != 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
-"  v_zrw = (u_zfr - (pos.z - u_zbase)) * gl_Position.w; v_w = gl_Position.w;\n"
-"#else\n"
 "  gl_Position = (w < 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
-"#endif\n"
 "  v_iw = iw;\n"
 "  q_d0 = d0 * iw; q_d1 = d1 * iw; q_t0 = t[0] * iw; q_t1 = t[1] * iw;\n"
 "  q_t2 = t[2] * iw; q_t3 = t[3] * iw; q_fog = fog * iw;\n"
@@ -619,7 +592,7 @@ static const char *VS_OLD =
 "layout(location=7) in float a_fog;\n"
 "uniform vec2 u_vp; uniform int u_scr; uniform float u_wsk; uniform float u_wsc; uniform int u_ws2d; uniform int u_wsedge;\n"
 "uniform vec3 u_hud;\n"
-"uniform float u_zs; uniform float u_zbase; uniform float u_zfr;\n"
+"uniform float u_zs; uniform float u_zbase;\n"
 "#ifdef OLD_CLIP\n"
 "out vec4 v_d0; out vec4 v_d1; out vec4 v_t0; out vec4 v_t1; out vec4 v_t2;\n"
 "out vec4 v_t3; out float v_fog;\n"
@@ -630,7 +603,6 @@ static const char *VS_OLD =
 "noperspective out float q_fog; noperspective out float v_iw;\n"
 "#endif\n"
 "noperspective out float v_z; noperspective out float v_zr;\n"
-"out float v_zrw; out float v_w;\n"
 "noperspective out float v_behind;\nflat out float v_flat;\n"
 "void main() {\n"
 "#ifdef OLD_CLIP\n"
@@ -661,16 +633,7 @@ static const char *VS_OLD =
 "  vec3 ndc = vec3(a_pos.x * (2.0 / u_vp.x) - 1.0, 1.0 - a_pos.y * (2.0 / u_vp.y),\n"
 "                  a_pos.z * u_zs * 2.0 - 1.0);\n"
 "  float iw = (w > 0.0 || w < 0.0) ? 1.0 / w : 1.0;\n"
-"#ifdef REVZ\n"
-"  /* RECOMP_GL_WDEPTH=2: zmax - z (the title's z counted down from the far end,\n"
-"   * worked out where it is exact) times w, and w, both interpolated with\n"
-"   * perspective in true clip coordinates: their ratio is zmax - z at the pixel,\n"
-"   * right on triangles GL clips too (a vertex behind the eye or far off screen) */\n"
-"  gl_Position = (w != 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
-"  v_zrw = (u_zfr - (a_pos.z - u_zbase)) * gl_Position.w; v_w = gl_Position.w;\n"
-"#else\n"
 "  gl_Position = (w < 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
-"#endif\n"
 "  v_iw = iw;\n"
 "  q_d0 = a_d0 * iw; q_d1 = a_d1 * iw; q_t0 = a_t0 * iw; q_t1 = a_t1 * iw;\n"
 "  q_t2 = a_t2 * iw; q_t3 = a_t3 * iw; q_fog = a_fog * iw;\n"
@@ -715,7 +678,6 @@ static const char *FS =
 "vec4 v_d0, v_d1, v_t0, v_t1, v_t2, v_t3; float v_fog;\n"
 "#endif\n"
 "noperspective in float v_z; noperspective in float v_zr; uniform float u_zfr;\n"
-"in float v_zrw; in float v_w;\n"
 "noperspective in float v_behind;\nflat in float v_flat;\n"
 "uniform float u_zs2; uniform int u_zdirect; uniform vec3 u_poff; uniform int u_bgfar;\n"
 "#ifndef ZTOL\n#define ZTOL 1.0e-3\n#endif\n"
@@ -1007,27 +969,7 @@ static const char *FS =
 "    return;\n"
 "  }\n"
 "#endif\n"
-"#if defined(WDEPTH) && defined(REVZ) && !defined(NO_FRAGDEPTH)\n"
-"  /* RECOMP_GL_WDEPTH=2: the title's own depth, counted down from the far end\n"
-"   * (zmax - z) into a float buffer. The same order as the console's 24-bit z for\n"
-"   * every draw, whatever its projection, but where the title layers things a\n"
-"   * step or two apart -- near the far end -- the numbers are small and floats\n"
-"   * finest. From the vertex shader's (zmax - z) * w over w (z less a base near\n"
-"   * the far end, exact, or for an unskinned fixed-function draw a row made in\n"
-"   * double), interpolated with perspective, so right on clipped triangles. */\n"
-"  {\n"
-"    float zr = (v_w != 0.0) ? v_zrw / v_w : u_zfr - v_zr;\n"   /* zmax - z, the title's units */
-"    if (u_zdirect != 0 && u_poff.x > 1.5)\n"      /* the sun, put at the title's z u_poff.y */
-"      zr = 1.0 / u_zs2 - u_poff.y;\n"
-"    else if (u_zdirect != 0 && u_poff.x != 0.0)\n"  /* the depth bias, towards the eye */
-"      zr -= u_poff.y * max(abs(dFdx(zr)), abs(dFdy(zr))) + u_poff.z;\n"
-"    /* whole steps, as the console's 24-bit buffer holds them: the same surface\n"
-"     * drawn again by another shader (a second texture pass, EQUAL or LEQUAL)\n"
-"     * gets a value a hair apart in float, and only the step makes them equal */\n"
-"    zr = floor(zr + 0.5);\n"
-"    gl_FragDepth = clamp(zr * u_zs2, 0.0, 1.0);\n"
-"  }\n"
-"#elif defined(WDEPTH) && !defined(NO_FRAGDEPTH)\n"
+"#if defined(WDEPTH) && !defined(NO_FRAGDEPTH)\n"
 "  /* v197b: reversed depth from 1/w (RECOMP_GL_WDEPTH): a float buffer\n"
 "   * keeps the same relative precision at any distance */\n"
 "  {\n"
@@ -1119,12 +1061,7 @@ static int bump_old(void)
     return v;
 }
 
-/* RECOMP_GL_WDEPTH=2: the title's own z, counted down from the far end (zmax - z)
- * into the float buffer, with the same flipped funcs and clear: the console's
- * order for every draw (no w compared across projections), and the precision
- * where the title layers decals and menus a step or two apart, near the far
- * end. Fixed-function depth from a row worked out in double (u_ffrev).
- * v197b: RECOMP_GL_WDEPTH (on by default since v197f, =0 off). Depth is stored as 0.001/w in a float depth
+/* v197b: RECOMP_GL_WDEPTH (on by default since v197f, =0 off). Depth is stored as 0.001/w in a float depth
  * buffer (reversed: near is large), with every depth func flipped to match
  * and "far" cleared to 0. The tests give the same answers as with z/w, but
  * distant surfaces keep their precision; with z/w everything past a few
@@ -1136,11 +1073,8 @@ static int wdepth(void)
     if (v < 0) {
         const char *e = getenv("RECOMP_GL_WDEPTH");
         v = !(e && !strcmp(e, "0"));                 /* v197f: on by default */
-        if (e && !strcmp(e, "2"))
-            v = 2;
         fprintf(stderr, "[GL] depth: %s (RECOMP_GL_WDEPTH)\n",
-                v == 2 ? "the title's z, reversed into a float buffer (precise near the far end)"
-                : v ? "reversed float, 1/w beyond the near band"
+                v ? "reversed float, 1/w beyond the near band"
                   : "24-bit z, as the console stores it");
     }
     return v;
@@ -1192,10 +1126,9 @@ static int fog_vertex(void)
 static const char *shader_defs(void)
 {
     if (old_clip() || no_zcull() || no_zcheck() || simple_fs() || bump_old() || fog_vertex() || wdepth()) {
-        static char defs[256];
-        static char wd[96];
-        if (wdepth()) snprintf(wd, sizeof wd, "#define WDEPTH 1\n#define WDEPTH_NEAR %.6f\n%s", wdepth_near(),
-                               wdepth() == 2 ? "#define REVZ 1\n" : "");
+        static char defs[192];
+        static char wd[64];
+        if (wdepth()) snprintf(wd, sizeof wd, "#define WDEPTH 1\n#define WDEPTH_NEAR %.6f\n", wdepth_near());
         else wd[0] = 0;
         snprintf(defs, sizeof defs, "%s%s%s%s%s%s%s", wd,
                  old_clip() ? "#define OLD_CLIP 1\n" : "",
@@ -1222,7 +1155,7 @@ static int shader_salt(const char **out, int max)
     if (bump_old() && n < max) out[n++] = "BUMP_OLD_LOD";
     if (fog_vertex() && n < max) out[n++] = "FOG_PER_VERTEX";
     if (wdepth() && n < max) {
-        snprintf(wd, sizeof wd, "WDEPTH%.6f%s", wdepth_near(), wdepth() == 2 ? "R2" : "");
+        snprintf(wd, sizeof wd, "WDEPTH%.6f", wdepth_near());
         out[n++] = wd;
     }
     return n;
@@ -1307,7 +1240,7 @@ static void get_locs(GlProg *p)
     U(hud); U(scr); U(bgfar); U(wsk); U(wsc); U(ws2d); U(wsedge); U(vp); U(zs); U(zs2); U(zdirect); U(poff); U(rc_on); U(cicw); U(aicw); U(cocw);
     U(aocw); U(f0); U(f1); U(final0); U(final1); U(fc0); U(fc1); U(control); U(sp);
     U(clipmode); U(fogc); U(atest); U(afunc); U(aref); U(tscale); U(iscube); U(tvalid);
-    U(vsmode); U(present); U(c); U(prog); U(nins); U(comp); U(ffrev); U(mv); U(imv0); U(texm);
+    U(vsmode); U(present); U(c); U(prog); U(nins); U(comp); U(mv); U(imv0); U(texm);
     U(skin); U(light); U(texm_on); U(texgen); U(texpl); U(samb); U(emis); U(malpha);
     U(cmat); U(lmask); U(spec); U(lamb); U(ldif); U(lspc); U(lhalf); U(ldir); U(lpos);
     U(latt); U(lrange); U(fog_en); U(fog_mode); U(fogp);
@@ -4802,7 +4735,7 @@ static void apply_state(const NvGlState *st, const GlSurf *s)
         }
         if (!(direct && !st->zdirect_off) && st->poly_offset) {
             f.poly_offset = 1;
-            f.poly_factor = st->poly_factor * (float)s_scale;   /* per guest pixel, see u_poff */
+            f.poly_factor = st->poly_factor;
             f.poly_units = st->poly_units;
         }
         f.cull = st->cull_enable != 0;
@@ -4826,14 +4759,7 @@ static void apply_state(const NvGlState *st, const GlSurf *s)
             direct = !(e && !strcmp(e, "0"));
         }
         use = direct && !st->zdirect_off;
-        /* The slope term is per pixel of the console's picture: GL's pixels are
-         * RECOMP_GL_SCALE times smaller, and so is the depth slope across one, so
-         * the factor is scaled to match. Without it a z-bias (Direct3D's ZBIAS:
-         * slope 0.25 per unit) kept a third of its slope term at x3, and decals
-         * and shadows on surfaces seen at a slant, far away above all, fought the
-         * surface under them. */
-        po[0] = st->poly_offset ? 1.0f : 0.0f; po[1] = st->poly_factor * (float)s_scale;
-        po[2] = st->poly_units;
+        po[0] = st->poly_offset ? 1.0f : 0.0f; po[1] = st->poly_factor; po[2] = st->poly_units;
         if (st->sun) {                  /* v315e: the sun's depth, put back (sun_adjust) */
             po[0] = 2.0f; po[1] = st->sun_z; po[2] = st->sun_w;
         }
@@ -5520,7 +5446,7 @@ static int s_full_consts;      /* RECOMP_GL_FULL_CONSTS=1: all 192 on any change
 static uint64_t s_n_cvec;      /* constant vectors uploaded */
 /* The vertex shader's uniforms, sent only when they changed (per program). */
 static int s_see_replay;   /* v313x: drawing the held see-through halves */
-static void upload_vs(const NvGlVsState *vs, float zmax)
+static void upload_vs(const NvGlVsState *vs)
 {
     static int init;
     if (!init) {
@@ -5560,26 +5486,6 @@ static void upload_vs(const NvGlVsState *vs, float zmax)
         }
         s_n_cvec += hi - lo;
         P->vs_const_gen = s_see_replay ? 0 : vs->const_gen;
-    }
-    /* RECOMP_GL_WDEPTH=2: an unskinned fixed-function draw's reversed depth row,
-     * zmax - screen z = ((zmax - c[59].z) * row w - row z) . v / w. The composite
-     * has the 0..zmax scale folded in, so near the far end row z . v is billions
-     * where a float's step is hundreds; here the two rows cancel in double, and
-     * the shader's sum is of small numbers. Zero: not known (the shader works
-     * zmax - z out from the screen z). */
-    if (wdepth() == 2 && P->L_ffrev >= 0) {
-        float r[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-        int c;
-        if (vs->mode == NV_GL_VS_FF && vs->ff.skin_mode == 0 && vs->consts) {
-            const float *m = vs->ff.composite;
-            double k = (zmax > 0.0f ? (double)zmax : 16777215.0) - (double)vs->consts[59 * 4 + 2];
-            for (c = 0; c < 4; c++)
-                r[c] = (float)(k * (double)m[12 + c] - (double)m[8 + c]);
-        }
-        if (memcmp(r, P->ap_ffrev, sizeof r)) {
-            rb_u4fv(P->L_ffrev, 1, r);
-            memcpy(P->ap_ffrev, r, sizeof r);
-        }
     }
     if (vs->mode == NV_GL_VS_FF) {
         typedef struct NvGlFF FF;
@@ -6640,7 +6546,7 @@ void nv2a_gl_draw_raw(const NvGlState *st, const NvGlVsState *vs,
     }
 arrays_set:
     TD_MARK(3);
-    upload_vs(vs, st->zmax);
+    upload_vs(vs);
     TD_MARK(4);
     if (s_persist) {
         size_t ioff = ring_alloc(&s_ri, ib, 4);
@@ -6776,7 +6682,7 @@ void nv2a_gl_clear(const NvGlState *st, uint32_t param, uint32_t argb,
         }
         if (param & 0x01) {
             double d = st->zmax > 0.0f ? zclear / st->zmax : 1.0;
-            zd = wdepth() ? (d >= 0.999999 ? 0.0 : (st->bg_far == 2 || wdepth() == 2) ? 1.0 - d   /* v207b */
+            zd = wdepth() ? (d >= 0.999999 ? 0.0 : st->bg_far == 2 ? 1.0 - d   /* v207b */
                                                     : 1.0 - 0.5 * d) : d;
             bits |= GL_DEPTH_BUFFER_BIT;
         }

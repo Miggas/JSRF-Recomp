@@ -330,54 +330,23 @@ Changes inside `port/jet2/` (all marked `// port:`):
   off), while flat layers took the title's own, so coplanar layers fought. Now every draw takes
   the title's z; a fragment of a triangle with a vertex behind the eye falls back to GL's.
   Tested: the sign right, the flicker still there, so the mix of depth sources was not it.
-- (2026-12-03) p92: the depth bias's slope term per pixel of the console's picture (renderer,
-  `nv2a_render.c`). The game's decals and shadows use Direct3D's ZBIAS (slope scale 0.25 per
-  unit, from MGameGL's state 0x82); the slope was measured across GL's pixels, three times
-  smaller at x3, so the bias kept a third of its slope term and fought most on slanted, distant
-  surfaces. The factor is multiplied by `RECOMP_GL_SCALE` (the shader's and GL's own offset).
-  Tested: still flickers (the fix stays: it is right at any scale).
-- (2026-12-03) p93: **reversed title depth** (`RECOMP_GL_WDEPTH=2`, the port's default; renderer,
-  `nv2a_render.c`). The idea comes from JSRF-PC's notes (github.com/spriteice/JSRF-PC, GPL; read
-  for the approach, no code taken), which doesn't flicker: the title layers decals and menus a
-  step or two of the 24-bit range apart near the far end, where z/zmax in floats (and the trip
-  through GL's -1..1) is coarsest, and the fixed-function composite has the 0..zmax scale folded
-  in, so z before the divide is billions with float steps in the hundreds. So:
-  - depth is zmax - z, the title's own z counted down from the far end, into the float buffer
-    with the 1/w mode's flipped comparisons and clear: the console's order for every draw (no w
-    compared across projections), small numbers where the layers are;
-  - for a vertex program, zmax - z from z less a base near the far end (exact subtraction);
-  - for an unskinned fixed-function draw, from a row worked out in double once a draw,
-    ((zmax - c[59].z) * row w - row z), so the shader sums small numbers (`u_ffrev`);
-  - the depth bias applied to it in the shader; a fragment of a triangle reaching behind the
-    eye falls back to GL's depth.
-  Tested: the distant flicker gone, but close surfaces near the screen's edges flickered in and
-  out: the depth came from a screen-linear varying, wrong on triangles GL clips (a vertex behind
-  the eye or far off the screen), and those fell back to GL's coarser depth.
-- (2026-12-03) p94: the reversed depth goes into GL's own position (`ndc.z`, the vertex shaders),
-  so GL interpolates it, clipped triangles included; the fragment shader only adds the depth
-  bias (`gl_FragCoord.z` less the bias, in the 0..1 range). With `ARB_clip_control` the clip
-  range is 0..w (`RbFixed.clip01`, `RbCaps.clip01` in the backend interface), so the value is
-  not squeezed through -1..1; without it, it is (less precise, logged by the cache salt).
-  Tested: Shibuya Terminal's buildings missing behind the title, the sky in their place.
-- (2026-12-03) p95: in the reversed mode every vertex goes to GL in true clip coordinates
-  (`ndc * w, w`). The renderer gives a vertex in front of the eye as (ndc, 1) and one behind as
-  (ndc * w, w): the same point, but along a triangle reaching behind the eye (the sky dome) GL's
-  interpolated depth between the two forms is wrong, and since p94 depth is GL's. The other
-  varyings are screen-linear (noperspective), so the form doesn't change them.
-  Tested: still most of the scene missing (buildings, characters), as in p94: taking GL's own
-  depth with the reversed range was what broke it, not the vertex form (cause not found).
-- (2026-12-03) p96: p94's GL depth and the 0..w clip range withdrawn (`clip01` out of the backend
-  interface again); back to p93's depth worked out by the shaders, interpolated properly instead:
-  the vertex shaders pass (zmax - z) * w and w as perspective-interpolated varyings in true clip
-  coordinates (p95's form), and the fragment shader takes their ratio, which is zmax - z at the
-  pixel on clipped triangles too (p93's screen-linear varying was not). The depth bias in the
-  title's units on top, as in p93; no fallback to GL's depth.
-  Tested: the scene drawn, but every texture flickering in and out.
-- (2026-12-03) p97: the reversed depth rounded to whole steps of the 24-bit range after the bias,
-  as the console stores it. The game draws a surface again for further texture passes (EQUAL or
-  LEQUAL); another shader's value comes out a hair apart in float, and at full precision the
-  test fails at random. p93 hid it by chance: its round trip through `u_zfr` (about 16,777)
-  dropped the low bits.
+- (2026-12-03) p92-p97 reverted: p98 is p91's code again (the sign and Jazz's skin right, the
+  distant flicker there). They tried fixes for the distant flicker without its cause known; what
+  was seen, for when it is taken up again with the cause found first (the commits stay in the
+  history):
+  - p92 (the depth bias's slope term scaled by `RECOMP_GL_SCALE`): no change seen;
+  - p93 (zmax - z, the title's z counted down from the far end, in the float buffer; JSRF-PC's
+    approach, github.com/spriteice/JSRF-PC, GPL, read only): the distant flicker gone, but close
+    surfaces near the screen's edges flickered in and out;
+  - p94/p95 (that depth through GL's own position, 0..w clip range): most of the scene missing,
+    cause not found;
+  - p96 (perspective-interpolated varyings): the scene drawn, every texture flickering;
+  - p97 (rounded to whole steps): not tested.
+  The cause of the distant flicker is not known. It is not the mix of depth sources (p91).
+  JSRF-PC's notes put it at float precision near the far end of the range (the fixed-function
+  sums above all); p93, which changed exactly that, made it go away, which fits but does not
+  prove it. Next time: find which draws flicker (the draw log, F9) and what their depths are,
+  before changing anything.
 
 ## Next
 
