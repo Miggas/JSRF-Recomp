@@ -242,6 +242,7 @@ static const char *VS_FF =
 "noperspective out float q_fog; noperspective out float v_iw;\n"
 "#endif\n"
 "noperspective out float v_z; noperspective out float v_zr;\n"
+"out float v_zrw; out float v_w;\n"
 "noperspective out float v_behind;\nflat out float v_flat;\n"
 "vec4 V[16];\n"
 "bool has(int a) { return ((u_present >> uint(a)) & 1u) != 0u; }\n"
@@ -416,21 +417,14 @@ static const char *VS_FF =
 "  float w = pos.w;\n"
 "  vec3 ndc = vec3(pos.x * (2.0 / u_vp.x) - 1.0, 1.0 - pos.y * (2.0 / u_vp.y),\n"
 "                  pos.z * u_zs * 2.0 - 1.0);\n"
-"#ifdef REVZ\n"
-"  /* RECOMP_GL_WDEPTH=2: GL's own depth is zmax - z over zmax, the title's z\n"
-"   * counted down from the far end, worked out here where it is exact; GL\n"
-"   * interpolates it, clipped triangles included */\n"
-"  ndc.z = ((ff_zrev >= 0.0) ? ff_zrev : u_zfr - (pos.z - u_zbase)) * u_zs;\n"
-"#ifndef REVZ_CLIP01\n"
-"  ndc.z = ndc.z * 2.0 - 1.0;\n"
-"#endif\n"
-"#endif\n"
 "  float iw = (w > 0.0 || w < 0.0) ? 1.0 / w : 1.0;\n"
 "#ifdef REVZ\n"
-"  /* true clip coordinates (the depth is in the position: one form for every\n"
-"   * vertex, so GL's depth across a triangle reaching behind the eye -- the\n"
-"   * sky dome -- is right; the other varyings are screen-linear either way) */\n"
+"  /* RECOMP_GL_WDEPTH=2: zmax - z (the title's z counted down from the far end,\n"
+"   * worked out where it is exact) times w, and w, both interpolated with\n"
+"   * perspective in true clip coordinates: their ratio is zmax - z at the pixel,\n"
+"   * right on triangles GL clips too (a vertex behind the eye or far off screen) */\n"
 "  gl_Position = (w != 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
+"  v_zrw = ((ff_zrev >= 0.0) ? ff_zrev : u_zfr - (pos.z - u_zbase)) * gl_Position.w; v_w = gl_Position.w;\n"
 "#else\n"
 "  gl_Position = (w < 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
 "#endif\n"
@@ -486,6 +480,7 @@ static const char *VSH_HEAD =
 "noperspective out float q_fog; noperspective out float v_iw;\n"
 "#endif\n"
 "noperspective out float v_z; noperspective out float v_zr;\n"
+"out float v_zrw; out float v_w;\n"
 "noperspective out float v_behind;\nflat out float v_flat;\n"
 "float fogf(float d) {\n"
 "  if (u_fog_en == 0) return 1.0;\n"
@@ -571,21 +566,14 @@ static const char *VSH_TAIL =
 "  float w = pos.w;\n"
 "  vec3 ndc = vec3(pos.x * (2.0 / u_vp.x) - 1.0, 1.0 - pos.y * (2.0 / u_vp.y),\n"
 "                  pos.z * u_zs * 2.0 - 1.0);\n"
-"#ifdef REVZ\n"
-"  /* RECOMP_GL_WDEPTH=2: GL's own depth is zmax - z over zmax, the title's z\n"
-"   * counted down from the far end, worked out here where it is exact; GL\n"
-"   * interpolates it, clipped triangles included */\n"
-"  ndc.z = (u_zfr - (pos.z - u_zbase)) * u_zs;\n"
-"#ifndef REVZ_CLIP01\n"
-"  ndc.z = ndc.z * 2.0 - 1.0;\n"
-"#endif\n"
-"#endif\n"
 "  float iw = (w > 0.0 || w < 0.0) ? 1.0 / w : 1.0;\n"
 "#ifdef REVZ\n"
-"  /* true clip coordinates (the depth is in the position: one form for every\n"
-"   * vertex, so GL's depth across a triangle reaching behind the eye -- the\n"
-"   * sky dome -- is right; the other varyings are screen-linear either way) */\n"
+"  /* RECOMP_GL_WDEPTH=2: zmax - z (the title's z counted down from the far end,\n"
+"   * worked out where it is exact) times w, and w, both interpolated with\n"
+"   * perspective in true clip coordinates: their ratio is zmax - z at the pixel,\n"
+"   * right on triangles GL clips too (a vertex behind the eye or far off screen) */\n"
 "  gl_Position = (w != 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
+"  v_zrw = (u_zfr - (pos.z - u_zbase)) * gl_Position.w; v_w = gl_Position.w;\n"
 "#else\n"
 "  gl_Position = (w < 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
 "#endif\n"
@@ -642,6 +630,7 @@ static const char *VS_OLD =
 "noperspective out float q_fog; noperspective out float v_iw;\n"
 "#endif\n"
 "noperspective out float v_z; noperspective out float v_zr;\n"
+"out float v_zrw; out float v_w;\n"
 "noperspective out float v_behind;\nflat out float v_flat;\n"
 "void main() {\n"
 "#ifdef OLD_CLIP\n"
@@ -671,21 +660,14 @@ static const char *VS_OLD =
 "  float w = a_pos.w;\n"
 "  vec3 ndc = vec3(a_pos.x * (2.0 / u_vp.x) - 1.0, 1.0 - a_pos.y * (2.0 / u_vp.y),\n"
 "                  a_pos.z * u_zs * 2.0 - 1.0);\n"
-"#ifdef REVZ\n"
-"  /* RECOMP_GL_WDEPTH=2: GL's own depth is zmax - z over zmax, the title's z\n"
-"   * counted down from the far end, worked out here where it is exact; GL\n"
-"   * interpolates it, clipped triangles included */\n"
-"  ndc.z = (u_zfr - (a_pos.z - u_zbase)) * u_zs;\n"
-"#ifndef REVZ_CLIP01\n"
-"  ndc.z = ndc.z * 2.0 - 1.0;\n"
-"#endif\n"
-"#endif\n"
 "  float iw = (w > 0.0 || w < 0.0) ? 1.0 / w : 1.0;\n"
 "#ifdef REVZ\n"
-"  /* true clip coordinates (the depth is in the position: one form for every\n"
-"   * vertex, so GL's depth across a triangle reaching behind the eye -- the\n"
-"   * sky dome -- is right; the other varyings are screen-linear either way) */\n"
+"  /* RECOMP_GL_WDEPTH=2: zmax - z (the title's z counted down from the far end,\n"
+"   * worked out where it is exact) times w, and w, both interpolated with\n"
+"   * perspective in true clip coordinates: their ratio is zmax - z at the pixel,\n"
+"   * right on triangles GL clips too (a vertex behind the eye or far off screen) */\n"
 "  gl_Position = (w != 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
+"  v_zrw = (u_zfr - (a_pos.z - u_zbase)) * gl_Position.w; v_w = gl_Position.w;\n"
 "#else\n"
 "  gl_Position = (w < 0.0) ? vec4(ndc * w, w) : vec4(ndc, 1.0);\n"
 "#endif\n"
@@ -733,6 +715,7 @@ static const char *FS =
 "vec4 v_d0, v_d1, v_t0, v_t1, v_t2, v_t3; float v_fog;\n"
 "#endif\n"
 "noperspective in float v_z; noperspective in float v_zr; uniform float u_zfr;\n"
+"in float v_zrw; in float v_w;\n"
 "noperspective in float v_behind;\nflat in float v_flat;\n"
 "uniform float u_zs2; uniform int u_zdirect; uniform vec3 u_poff; uniform int u_bgfar;\n"
 "#ifndef ZTOL\n#define ZTOL 1.0e-3\n#endif\n"
@@ -1029,17 +1012,16 @@ static const char *FS =
 "   * (zmax - z) into a float buffer. The same order as the console's 24-bit z for\n"
 "   * every draw, whatever its projection, but where the title layers things a\n"
 "   * step or two apart -- near the far end -- the numbers are small and floats\n"
-"   * finest. The vertex shader makes it GL's own depth (from z less a base near\n"
+"   * finest. From the vertex shader's (zmax - z) * w over w (z less a base near\n"
 "   * the far end, exact, or for an unskinned fixed-function draw a row made in\n"
-"   * double), so GL interpolates it, clipped triangles included; here only the\n"
-"   * depth bias goes on. */\n"
+"   * double), interpolated with perspective, so right on clipped triangles. */\n"
 "  {\n"
-"    float zr = gl_FragCoord.z;\n"                /* zmax - z over zmax (the vertex shader) */
+"    float zr = (v_w != 0.0) ? v_zrw / v_w : u_zfr - v_zr;\n"   /* zmax - z, the title's units */
 "    if (u_zdirect != 0 && u_poff.x > 1.5)\n"      /* the sun, put at the title's z u_poff.y */
-"      zr = 1.0 - u_poff.y * u_zs2;\n"
+"      zr = 1.0 / u_zs2 - u_poff.y;\n"
 "    else if (u_zdirect != 0 && u_poff.x != 0.0)\n"  /* the depth bias, towards the eye */
-"      zr -= u_poff.y * max(abs(dFdx(zr)), abs(dFdy(zr))) + u_poff.z * u_zs2;\n"
-"    gl_FragDepth = clamp(zr, 0.0, 1.0);\n"
+"      zr -= u_poff.y * max(abs(dFdx(zr)), abs(dFdy(zr))) + u_poff.z;\n"
+"    gl_FragDepth = clamp(zr * u_zs2, 0.0, 1.0);\n"
 "  }\n"
 "#elif defined(WDEPTH) && !defined(NO_FRAGDEPTH)\n"
 "  /* v197b: reversed depth from 1/w (RECOMP_GL_WDEPTH): a float buffer\n"
@@ -1209,8 +1191,7 @@ static const char *shader_defs(void)
         static char defs[256];
         static char wd[96];
         if (wdepth()) snprintf(wd, sizeof wd, "#define WDEPTH 1\n#define WDEPTH_NEAR %.6f\n%s", wdepth_near(),
-                               wdepth() != 2 ? "" : rb_caps()->clip01 ? "#define REVZ 1\n#define REVZ_CLIP01 1\n"
-                               : "#define REVZ 1\n");
+                               wdepth() == 2 ? "#define REVZ 1\n" : "");
         else wd[0] = 0;
         snprintf(defs, sizeof defs, "%s%s%s%s%s%s%s", wd,
                  old_clip() ? "#define OLD_CLIP 1\n" : "",
@@ -1237,8 +1218,7 @@ static int shader_salt(const char **out, int max)
     if (bump_old() && n < max) out[n++] = "BUMP_OLD_LOD";
     if (fog_vertex() && n < max) out[n++] = "FOG_PER_VERTEX";
     if (wdepth() && n < max) {
-        snprintf(wd, sizeof wd, "WDEPTH%.6f%s", wdepth_near(),
-                 wdepth() != 2 ? "" : rb_caps()->clip01 ? "RC" : "R");
+        snprintf(wd, sizeof wd, "WDEPTH%.6f%s", wdepth_near(), wdepth() == 2 ? "R2" : "");
         out[n++] = wd;
     }
     return n;
@@ -4821,7 +4801,6 @@ static void apply_state(const NvGlState *st, const GlSurf *s)
             f.poly_factor = st->poly_factor * (float)s_scale;   /* per guest pixel, see u_poff */
             f.poly_units = st->poly_units;
         }
-        f.clip01 = wdepth() == 2 && rb_caps()->clip01;   /* RECOMP_GL_WDEPTH=2: 0..w */
         f.cull = st->cull_enable != 0;
         if (st->cull_enable) {
             f.cull_face = st->cull_face ? st->cull_face : GL_BACK;

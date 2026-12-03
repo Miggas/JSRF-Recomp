@@ -364,6 +364,14 @@ Changes inside `port/jet2/` (all marked `// port:`):
   (ndc * w, w): the same point, but along a triangle reaching behind the eye (the sky dome) GL's
   interpolated depth between the two forms is wrong, and since p94 depth is GL's. The other
   varyings are screen-linear (noperspective), so the form doesn't change them.
+  Tested: still most of the scene missing (buildings, characters), as in p94: taking GL's own
+  depth with the reversed range was what broke it, not the vertex form (cause not found).
+- (2026-12-03) p96: p94's GL depth and the 0..w clip range withdrawn (`clip01` out of the backend
+  interface again); back to p93's depth worked out by the shaders, interpolated properly instead:
+  the vertex shaders pass (zmax - z) * w and w as perspective-interpolated varyings in true clip
+  coordinates (p95's form), and the fragment shader takes their ratio, which is zmax - z at the
+  pixel on clipped triangles too (p93's screen-linear varying was not). The depth bias in the
+  title's units on top, as in p93; no fallback to GL's depth.
 
 ## Next
 

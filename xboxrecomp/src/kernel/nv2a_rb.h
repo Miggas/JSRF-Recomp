@@ -24,7 +24,7 @@ typedef struct {
     uint8_t  cull;
     uint8_t  poly_offset;            /* the hardware depth bias (not the shader's) */
     uint8_t  cmask;                  /* colour writes: 1 R, 2 G, 4 B, 8 A */
-    uint8_t  clip01;                 /* depth clip range 0..w, not -w..w (RbCaps.clip01) */
+    uint8_t  pad_;
     uint32_t depth_func;
     uint32_t stencil_func, stencil_ref, stencil_mask, stencil_wmask;
     uint32_t stencil_fail, stencil_zfail, stencil_zpass;
@@ -224,7 +224,6 @@ typedef struct {
     int dxt;                   /* S3TC textures */
     int aniso;                 /* anisotropic filtering */
     int attrib_binding;        /* vertex formats apart from buffers (GL: VAB + multi_bind) */
-    int clip01;                /* RbFixed.clip01 possible (GL: ARB_clip_control) */
 } RbCaps;
 /* The device (GL: an SDL window and a 3.3 core context, its functions
  * loaded). 0 when there is none; the log says why. */
