@@ -6,7 +6,7 @@
 #include "port_log.h"
 #include "host.h"
 
-#define PORT_VERSION "p92"   // each build sent is kept with its PDB under this name
+#define PORT_VERSION "p93"   // each build sent is kept with its PDB under this name
 
 extern CActMan * g_lpActMan;
 extern "C" void host_watch(void *a, void *b, void *c, void *d);
@@ -22,12 +22,12 @@ int main(int argc, char **argv) {
 	// and show its frames in the window (fb_present.c, opened at the first clear)
 	_putenv("RECOMP_PB_EXEC=1");
 	_putenv("RECOMP_FB_WINDOW=1");
-	// depth as the console stores it: the title's own 24-bit z, for every draw. The recomp's
-	// reversed 1/w depth (RECOMP_GL_WDEPTH) compares w across draws whose projections scale it
-	// differently (99th Street's sign, Jazz's skin drawn over walls). Its distant flicker came
-	// from 3D draws taking GL's z, worked back from clip space, beside layers taking the title's:
-	// a few steps apart, so coplanar layers fought. Each can still be set to try the old ways.
-	if (!getenv("RECOMP_GL_WDEPTH")) _putenv("RECOMP_GL_WDEPTH=0");
+	// depth: the title's own z for every draw, counted down from the far end into a float
+	// buffer (RECOMP_GL_WDEPTH=2). The recomp's 1/w depth (1) compares w across draws whose
+	// projections scale it differently (99th Street's sign, Jazz's skin drawn over walls); plain
+	// 24-bit z (0) flickers far away, where the title layers things a step or two apart and
+	// floats near 1, and the fixed-function sums before the divide, are too coarse to keep them.
+	if (!getenv("RECOMP_GL_WDEPTH")) _putenv("RECOMP_GL_WDEPTH=2");
 	if (!getenv("RECOMP_GL_FRAGDEPTH")) _putenv("RECOMP_GL_FRAGDEPTH=1");
 	// diagnostic builds: F9 logs the next draws (the renderer's draw log)
 	if (!getenv("RECOMP_GL_DRAWLOG")) _putenv("RECOMP_GL_DRAWLOG=1");

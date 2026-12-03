@@ -335,6 +335,21 @@ Changes inside `port/jet2/` (all marked `// port:`):
   unit, from MGameGL's state 0x82); the slope was measured across GL's pixels, three times
   smaller at x3, so the bias kept a third of its slope term and fought most on slanted, distant
   surfaces. The factor is multiplied by `RECOMP_GL_SCALE` (the shader's and GL's own offset).
+  Tested: still flickers (the fix stays: it is right at any scale).
+- (2026-12-03) p93: **reversed title depth** (`RECOMP_GL_WDEPTH=2`, the port's default; renderer,
+  `nv2a_render.c`). The idea comes from JSRF-PC's notes (github.com/spriteice/JSRF-PC, GPL; read
+  for the approach, no code taken), which doesn't flicker: the title layers decals and menus a
+  step or two of the 24-bit range apart near the far end, where z/zmax in floats (and the trip
+  through GL's -1..1) is coarsest, and the fixed-function composite has the 0..zmax scale folded
+  in, so z before the divide is billions with float steps in the hundreds. So:
+  - depth is zmax - z, the title's own z counted down from the far end, into the float buffer
+    with the 1/w mode's flipped comparisons and clear: the console's order for every draw (no w
+    compared across projections), small numbers where the layers are;
+  - for a vertex program, zmax - z from z less a base near the far end (exact subtraction);
+  - for an unskinned fixed-function draw, from a row worked out in double once a draw,
+    ((zmax - c[59].z) * row w - row z), so the shader sums small numbers (`u_ffrev`);
+  - the depth bias applied to it in the shader; a fragment of a triangle reaching behind the
+    eye falls back to GL's depth.
 
 ## Next
 
