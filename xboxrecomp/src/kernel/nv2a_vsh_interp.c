@@ -41,6 +41,7 @@ static uint32_t s_const_load, s_const_word;
 static uint32_t s_cxt_write;
 static volatile uint32_t s_const_gen = 1;   /* v77: bumped on every constant change */
 static uint32_t s_prog_gen = 1;             /* v77: bumped when the decode is rebuilt */
+static uint32_t s_prog_edit = 1;            /* bumped on every change to the program or its start */
 static uint32_t s_cgen[NV2A_VSH_CONSTANTS]; /* v117: s_const_gen of each one's last change */
 
 static uint32_t field(const uint32_t *ins, int dw, int lo, int width)
@@ -234,11 +235,14 @@ int nv2a_vsh_is_passthrough(void)
         {0x00000000, 0x002008FF, 0x0836106C, 0x2070F828},
         {0x00000000, 0x0240081B, 0x1436186C, 0x2F20F824},
         {0x00000000, 0x0060201B, 0x2436106C, 0x3070F800}};
-    static uint32_t gen = 0;
+    /* keyed on the program's own changes: the decode (s_prog_gen) is rebuilt
+       only when the CPU runs the program, so a draw the GPU transforms would
+       get the answer for whatever program was last run on the CPU */
+    static uint32_t edit = 0;
     static int res;
-    if (gen == s_prog_gen && gen)
+    if (edit == s_prog_edit)
         return res;
-    gen = s_prog_gen;
+    edit = s_prog_edit;
     res = s_start_slot + 5 <= NV2A_VSH_SLOTS
           && !memcmp(s_program[s_start_slot], ref, sizeof ref);
     return res;
@@ -287,7 +291,7 @@ static VshIns   s_dec[NV2A_VSH_SLOTS];
 static int      s_dec_n;            /* instructions to the FINAL one; 0 none */
 static volatile int s_dec_valid;
 
-static void dec_invalidate(void) { s_dec_valid = 0; }
+static void dec_invalidate(void) { s_dec_valid = 0; s_prog_edit++; }
 
 static void dec_src(VshSrc *d, const uint32_t *ins, int which)
 {

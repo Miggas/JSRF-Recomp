@@ -4031,12 +4031,10 @@ static void sun_adjust(int kind, NvGlState *st)
     s_fit_n = 0;
 }
 
-static unsigned s_dl_left;   /* draws the F9 snapshot still has to log */
 static void drawlog(int kind, const NvGlState *st)
 {
     static int on = -1, was;
-    static unsigned total, nmax;
-#define left s_dl_left
+    static unsigned left, total, nmax;
     uint32_t i, n = s_gpu.idx_count;
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f,
           w0 = 1e9f, w1 = -1e9f;
@@ -4126,7 +4124,6 @@ static void drawlog(int kind, const NvGlState *st)
     if (kind == XK_FIXED)
         drawlog_ff();
 }
-#undef left
 
 /* v187e: the display-sized surfaces drawn into lately. A texture over one
  * of them is a picture of a frame the renderer has already squeezed (boost's
@@ -7261,37 +7258,6 @@ static void exec_method_body(uint32_t subch, uint32_t method, uint32_t param)
         }
         if ((param & 0xFF000000u) == 0x7C000000u) {   /* a draw whose vertices the native path holds */
             uint32_t tag = param & 0x00FFFFFFu, prim = 0, n = 0, tris = 0;
-            if (s_dl_left && g_nv2a_native_vertices && g_nv2a_native_state
-                    && g_nv2a_native_vertices(tag, &prim, s_gpu.idx, s_max_indices(), &n) && n) {
-                /* p99 diagnostic: an F9 snapshot logs the draws the native path makes too,
-                   from the executor's reading (its CPU transform of the first vertices), with
-                   what the native path does with them: its pipeline (1 fixed function,
-                   2 program; 0 not given: passthrough or UP) and its program's size */
-                uint32_t attr[16][4], need = 0;
-                const uint32_t (*nprog)[4] = NULL;
-                int nmode = 0, nins = 0, kind, a;
-                NvGlState dst;
-                memset(&dst, 0, sizeof dst);
-                g_nv2a_native_state(tag, &dst, NULL);
-                s_gpu.prim = prim;
-                s_gpu.idx_count = n;
-                s_gpu.inline_count = 0;
-                s_gpu.imm_count = 0;
-                if (g_nv2a_native_layout && g_nv2a_native_layout(tag, attr, &nmode, &nprog, &nins, &need))
-                    for (a = 0; a < NV_VERTEX_ATTRS && a < 16; a++) {
-                        s_gpu.attr[a].offset = attr[a][0];
-                        s_gpu.attr[a].type = attr[a][1];
-                        s_gpu.attr[a].size = attr[a][2];
-                        s_gpu.attr[a].stride = attr[a][3];
-                    }
-                kind = s_fog_direct ? XK_PRE : (s_gpu.xf_mode & 3) == 2 ? XK_PROGRAM : XK_FIXED;
-                dst.screen_space = kind == XK_PRE;
-                fprintf(stderr, "[DRAWLOG]      native: pipeline %d program %d instructions"
-                        " executor passthrough %d\n", nmode, nins, nv2a_vsh_is_passthrough());
-                drawlog(kind, &dst);
-                s_gpu.prim = 0;
-                s_gpu.idx_count = 0;
-            }
             if (g_nv2a_native_draw && g_nv2a_native_draw(tag, &tris)) {
                 if ((++s_gpu.draws % 50000) == 0)
                     fprintf(stderr, "  [GPU] draw #%u\n", s_gpu.draws);

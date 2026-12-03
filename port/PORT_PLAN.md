@@ -356,6 +356,18 @@ Changes inside `port/jet2/` (all marked `// port:`):
 - (2026-12-03) p99, diagnostic only: an F9 draw log also covers the native path's draws, each
   with the executor's reading (CPU transform of its first vertices: z and w ranges) and what
   the native path does with it (pipeline, program size), to compare with the old path's.
+- (2026-12-03) p100: the cause of Jazz's skin and 99th Street's sign drawn in front under the
+  1/w depth. The native path hands a few draws back to the executor (indices spread over a
+  large vertex buffer: "spread"), here a character piece (texture 815A7880) and the sign
+  (80B71180). The executor marks a draw screen space (flat) when its loaded program is
+  Direct3D's passthrough, and that check (nv2a_vsh_is_passthrough) cached its answer until the
+  CPU next rebuilt the program's decode, which the native path almost never makes it do: the
+  answer was for the last program run on the CPU, often the HUD's passthrough. Flat draws go to
+  the near band, in front of every far-band draw; under the title's z (RECOMP_GL_WDEPTH=0) the
+  mark did no harm. p98's log shows them as "pre", w 1; p99's logging ran the CPU transform,
+  refreshed the cache and hid it. Fix: the check is keyed on the program's own changes (a
+  counter bumped by every program word and start-slot write). The p99 diagnostic is removed
+  and the 1/w depth is the default again (the renderer's own; main.cpp no longer sets it).
 
 ## Next
 
