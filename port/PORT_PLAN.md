@@ -358,6 +358,12 @@ Changes inside `port/jet2/` (all marked `// port:`):
   bias (`gl_FragCoord.z` less the bias, in the 0..1 range). With `ARB_clip_control` the clip
   range is 0..w (`RbFixed.clip01`, `RbCaps.clip01` in the backend interface), so the value is
   not squeezed through -1..1; without it, it is (less precise, logged by the cache salt).
+  Tested: Shibuya Terminal's buildings missing behind the title, the sky in their place.
+- (2026-12-03) p95: in the reversed mode every vertex goes to GL in true clip coordinates
+  (`ndc * w, w`). The renderer gives a vertex in front of the eye as (ndc, 1) and one behind as
+  (ndc * w, w): the same point, but along a triangle reaching behind the eye (the sky dome) GL's
+  interpolated depth between the two forms is wrong, and since p94 depth is GL's. The other
+  varyings are screen-linear (noperspective), so the form doesn't change them.
 
 ## Next
 
