@@ -4735,7 +4735,7 @@ static void apply_state(const NvGlState *st, const GlSurf *s)
         }
         if (!(direct && !st->zdirect_off) && st->poly_offset) {
             f.poly_offset = 1;
-            f.poly_factor = st->poly_factor;
+            f.poly_factor = st->poly_factor * (float)s_scale;   /* per guest pixel, see u_poff */
             f.poly_units = st->poly_units;
         }
         f.cull = st->cull_enable != 0;
@@ -4759,7 +4759,14 @@ static void apply_state(const NvGlState *st, const GlSurf *s)
             direct = !(e && !strcmp(e, "0"));
         }
         use = direct && !st->zdirect_off;
-        po[0] = st->poly_offset ? 1.0f : 0.0f; po[1] = st->poly_factor; po[2] = st->poly_units;
+        /* The slope term is per pixel of the console's picture: GL's pixels are
+         * RECOMP_GL_SCALE times smaller, and so is the depth slope across one, so
+         * the factor is scaled to match. Without it a z-bias (Direct3D's ZBIAS:
+         * slope 0.25 per unit) kept a third of its slope term at x3, and decals
+         * and shadows on surfaces seen at a slant, far away above all, fought the
+         * surface under them. */
+        po[0] = st->poly_offset ? 1.0f : 0.0f; po[1] = st->poly_factor * (float)s_scale;
+        po[2] = st->poly_units;
         if (st->sun) {                  /* v315e: the sun's depth, put back (sun_adjust) */
             po[0] = 2.0f; po[1] = st->sun_z; po[2] = st->sun_w;
         }

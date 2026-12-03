@@ -329,6 +329,12 @@ Changes inside `port/jet2/` (all marked `// port:`):
   draws took GL's z, worked back from the title's screen z through clip space (a few steps
   off), while flat layers took the title's own, so coplanar layers fought. Now every draw takes
   the title's z; a fragment of a triangle with a vertex behind the eye falls back to GL's.
+  Tested: the sign right, the flicker still there, so the mix of depth sources was not it.
+- (2026-12-03) p92: the depth bias's slope term per pixel of the console's picture (renderer,
+  `nv2a_render.c`). The game's decals and shadows use Direct3D's ZBIAS (slope scale 0.25 per
+  unit, from MGameGL's state 0x82); the slope was measured across GL's pixels, three times
+  smaller at x3, so the bias kept a third of its slope term and fought most on slanted, distant
+  surfaces. The factor is multiplied by `RECOMP_GL_SCALE` (the shader's and GL's own offset).
 
 ## Next
 
