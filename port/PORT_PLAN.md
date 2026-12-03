@@ -320,6 +320,15 @@ Changes inside `port/jet2/` (all marked `// port:`):
   `port_native_map_pass`) an additive layer (destination ONE, source not ZERO) does not write
   depth; `d3dn_state` applies it, so native and executor draws both get it.
   `RECOMP_GL_ADDITIVE_DEPTH=1` keeps the game's writes.
+  Confirmed fixed. Also seen: Jazz's skin drawn over other geometry, like the sign; both right
+  with `RECOMP_GL_WDEPTH=0`, which brings back the distant flicker.
+- (2026-12-03) p91: depth as the console stores it, the title's own 24-bit z, for every draw
+  (`RECOMP_GL_WDEPTH=0` and `RECOMP_GL_FRAGDEPTH=1` by default in `main.cpp`; the native path's
+  `zdirect_off` 0). The reversed 1/w depth compared w across draws whose projections scale it
+  differently. The distant flicker it cured is taken to come from the mix of depth sources: 3D
+  draws took GL's z, worked back from the title's screen z through clip space (a few steps
+  off), while flat layers took the title's own, so coplanar layers fought. Now every draw takes
+  the title's z; a fragment of a triangle with a vertex behind the eye falls back to GL's.
 
 ## Next
 
