@@ -78,6 +78,8 @@ int nv2a_vsh_gpu_program(uint32_t out[NV2A_VSH_SLOTS][4], uint32_t *gen);
 uint32_t nv2a_vsh_program_inputs(const uint32_t (*prog)[4], uint32_t start);
 /* ...whether it starts as D3D's pass-through program does (positions already on the screen): pure */
 int nv2a_vsh_program_is_passthrough(const uint32_t (*prog)[4], uint32_t start);
+/* ...the constant its oPos.w comes from by a dp4 (the projection's w row), or -1: pure */
+int nv2a_vsh_program_w_row(const uint32_t (*prog)[4], uint32_t start);
 int nv2a_vsh_pack_program(const uint32_t (*prog)[4], uint32_t start,
                           uint32_t out[NV2A_VSH_SLOTS][4]);
 uint32_t nv2a_vsh_input_mask(void);

@@ -78,6 +78,9 @@ typedef struct {
     float        fog_color[4];   /* r g b a */
     NvGlTexture  tex[4];
     uint32_t     bg_far;         /* v200d: the backdrop, drawn at the far plane */
+    float        w_scale;        /* the draw's w per unit of distance from the eye (its projection's w row,
+                                    an eye-space scale); 0: 1. The far depth band compares w / w_scale, so
+                                    draws with different projections order as the title's z orders them */
     uint32_t     ws_stretch;     /* v209: a menu part drawn across the whole width */
     uint32_t     ws_box;         /* v304: clip narrowed by a window clip smaller than a split view */
     uint32_t     sclip_x, sclip_w;   /* v304: the surface clip before the window clip */

@@ -664,17 +664,21 @@ int nv2a_vsh_run(const float in[NV2A_VSH_INPUTS][4], Nv2aVshOutput *out)
     return 1;
 }
 
-/* DIAGNOSIS (port p82, to be removed): the start slot, its instruction, whether the decode is current */
-void nv2a_vsh_diag(uint32_t *start, uint32_t ins[4], int *valid, uint32_t *gen)
+/* The constant the program takes its oPos.w from (a dp4 against c[k] writing oPos.w, the
+ * projection's w row), or -1: the renderer measures w against it (NvGlState.w_scale). Pure. */
+int nv2a_vsh_program_w_row(const uint32_t (*prog)[4], uint32_t start)
 {
-    *start = s_start_slot;
-    memcpy(ins, s_program[s_start_slot < NV2A_VSH_SLOTS ? s_start_slot : 0], 16);
-    *valid = s_dec_valid;
-    *gen = s_prog_gen;
-}
-void nv2a_vsh_diag_dump(void)    /* DIAGNOSIS (port p83): the running program and the constants */
-{
-    dump_program(s_start_slot);
-    nv2a_vsh_trace_reset();
-    nv2a_vsh_trace_dump();
+    static VshIns dec[NV2A_VSH_SLOTS];
+    int n = decode_from(prog, start, dec), i, k = -1;
+    for (i = 0; i < n; i++) {
+        const VshIns *d = &dec[i];
+        int to_w = d->out_reg && d->oaddr == 0 && (d->omask & 1);
+        if (!to_w)
+            continue;
+        if (!d->out_ilu && d->mac == 7 && d->src[1].mux == 3 && !d->src[1].rel)
+            k = d->src[1].reg;
+        else
+            k = -1;
+    }
+    return k;
 }
